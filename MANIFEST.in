@@ -5,7 +5,7 @@ include LICENSE
 include tools/*.py
 recursive-include deps *
 recursive-include src/kivy_vk_3d *.pyx *.pxd *.pyi *.h *.cpp py.typed
-recursive-include src/kivy_vk_3d/shaders *.vert *.spv
+recursive-include src/kivy_vk_3d/shaders *.spv
 exclude src/kivy_vk_3d/gltf.cpp src/kivy_vk_3d/scene.c
 recursive-include tests *.py
 recursive-include examples *.py

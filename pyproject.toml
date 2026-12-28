@@ -44,14 +44,14 @@ include-package-data = false
 [tool.setuptools.package-data]
 kivy_vk_3d = [
     "*.pyi", "*.pxd", "py.typed",
-    "shaders/*.spv", "shaders/*.vert",
+    "shaders/*.spv",
 ]
 
 [dependency-groups]
 dev = [
     "pytest>=8",
     # tools/build_shaders.py: PySpirv's compiler, which runs as WebAssembly.
-    "pyspirv>=0.0.1",
+    "pyspirv>=0.0.2",
     "wasmtime>=25",
 ]
 # The pictures Skia draws as the textures of objects: an example and a test.

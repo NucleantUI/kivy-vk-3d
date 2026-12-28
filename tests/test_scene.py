@@ -540,6 +540,37 @@ def test_the_shapes_that_come_with_it() -> None:
 # MARK: - Nodes
 
 
+def test_points_and_lines() -> None:
+    # Three corners as points, as a line (which takes two of them) and as
+    # two lines: each is where the world has it, and nothing is filled in.
+    corners = (0., 0., 0., 1., 1., 0., -1., 1., 0.)
+    first, second, third = (0., 0.), (1., 1.), (-1., 1.)
+    red = (1., 0., 0., 1.)
+    for mode, there, not_there in (
+            ('points', (first, second, third), ((.5, .5), (0., 1.))),
+            ('lines', (first, second, (.5, .5)), (third, (0., 1.))),
+            ('line_strip', (first, second, third, (.5, .5), (0., 1.)),
+             ((-.5, .5), ))):
+        fbo, scene = shown()
+        node = scene.place(
+            Geometry.from_arrays(corners, mode=mode), material=plain(red))
+        assert node.geometry.mode == mode
+
+        def drawn(x: float, y: float) -> bool:
+            # A point is one pixel and a line one wide, and which pixel
+            # of two that it falls between is the rasteriser's choice.
+            across, up = pixel_of(x, y)
+            return any(
+                near(at(fbo, across + dx, up + dy), RED)
+                for dx in (-1, 0, 1) for dy in (-1, 0, 1))
+
+        for place in there:
+            assert drawn(*place), (mode, place)
+        for place in not_there:
+            assert not drawn(*place), (mode, place)
+        assert not drawn(0., .6), mode
+
+
 def test_the_tree_of_nodes() -> None:
     root = Node('root')
     arm = root.add(Node('arm', position=(1., 0., 0.)))

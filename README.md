@@ -124,13 +124,15 @@ A model's own images are loaded with it.
 
 ## A material of one's own, in PySpirv
 
-A material is the fragment stage of a shader. The library places the
-vertices and hands the shader the surface it paints:
+A material is a PySpirv module with both stages of a shader. Its `vertex`
+takes what it needs of a vertex and the scene's `Placement`; `place()` does
+what most materials want with them, and hands `fragment` the surface it
+paints:
 
 ```python
 # marble.py
 from pyspirv import *
-from kivy_vk_3d_shaders import Surface, unplaced, lit
+from kivy_vk_3d_shaders import Placement, Surface, place, lit
 
 
 class Marble:
@@ -138,8 +140,9 @@ class Marble:
     scale: float4
 
 
-def vertex(vertex_index: int, instance_index: int) -> Surface:
-    return unplaced()       # stands in: the library places the vertices
+def vertex(position: float3, normal: float3, texcoord: float2, color: float4,
+           placement: Placement) -> Surface:
+    return place(position, normal, texcoord, color, placement)
 
 
 def fragment(s: Surface, albedo: Texture, marble: Marble) -> float4:
@@ -151,6 +154,11 @@ def fragment(s: Surface, albedo: Texture, marble: Marble) -> float4:
 `Surface` has `uv`, `normal`, `world`, `color`, `light` and `eye`;
 `lit(s)` is how much of the scene's light reaches the surface.
 
+A `vertex` may also do something of its own: take only `position`, move
+the vertices, return another class. What it is handed of a vertex is
+`position`, `normal`, `texcoord` and `color`, by those names; the clip
+space it returns has y up, as PySpirv has it.
+
 ```python
 import struct
 
@@ -159,8 +167,8 @@ marble = Material(
     input=struct.pack('<8f', .2, .2, .25, 1., 4., 0., 0., 0.))
 ```
 
-`input` is the bytes of the shader's class, or an object that packs them
-(kivy-vk's `ShaderInput`).
+`input` is the bytes of the shader's own class, or an object that packs
+them (kivy-vk's `ShaderInput`).
 
 Compile it when the app is built, with PySpirv's build backend:
 
@@ -182,9 +190,8 @@ times the colour, lit) and `'unlit'`. Both also take a texture `emissive`
 and a `Look` as input (what the surface gives off by itself, an alpha
 cutoff).
 
-Why the vertex stage is the library's: PySpirv's SPIR-V output has no
-vertex attributes yet ([PySpirv #4](https://github.com/NucleantUI/PySpirv/issues/4)).
-When it has, the vertex stage becomes a PySpirv function too.
+Needs pyspirv 0.0.2 or newer to compile: vertex attributes, several class
+inputs and `discard()` came with it.
 
 ## Building it
 
@@ -209,10 +216,11 @@ uv sync --group skia                                  # kivy-vk-skia, for the cr
 ```
 
 The shaders that come with the library are in the source tree compiled
-(`src/kivy_vk_3d/shaders/*.spv`). After changing their sources:
+(`src/kivy_vk_3d/shaders/*.spv`). After changing their sources
+(`src/kivy_vk_3d_shaders/`):
 
 ```sh
-uv run tools/build_shaders.py           # needs glslangValidator on the PATH
+uv run tools/build_shaders.py
 uv run tools/build_shaders.py --check   # says which are stale
 ```
 
@@ -224,10 +232,11 @@ uv run tools/build_shaders.py --check   # says which are stale
   part, not PBR.
 - Models compressed with Draco or meshopt, and images as KTX2, are not read.
 - No anti-aliasing and no mipmaps: edges are jagged, and a detailed texture
-  far away shimmers.
-- glTF's `MASK` alpha mode is blended with a hard edge, since a PySpirv
-  material cannot discard a fragment yet. What is cut out still hides what
-  is drawn behind it later.
+  far away shimmers. (PySpirv can read mipmaps since 0.0.2; the textures
+  Kivy hands over here have none.)
+- Points are one pixel on macOS, where MoltenVK supplies the size. On other
+  drivers the size of a point is not defined: a PySpirv vertex stage
+  cannot write it yet.
 - No shadows, no picking, no physics.
 - Every mesh is sent to the GPU again each time the scene is drawn. A scene
   is drawn only when something in it changed, and a handful of models turn

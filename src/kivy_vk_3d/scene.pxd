@@ -3,11 +3,13 @@
 
 from kivy_vk.graphics.vk_instructions cimport (
     ShaderBuffer, VkCanvas, VkImage, VkShader)
-from kivy_vk.graphics.vulkan_backend.vkgl_direct cimport vkgl_draw_call
+from kivy_vk.graphics.vulkan_backend.vkgl_direct cimport (
+    vkgl_attribute, vkgl_draw_call)
 
 
-# What the vertex stage is told for one draw: the block `Placement` of
-# shaders/mesh.vert, as std140 lays it out.
+# What the vertex stage is told for one draw: the class `Placement` of
+# kivy_vk_3d_shaders/surface.py, as std430 lays it out. Its view_projection
+# has y up: PySpirv's vertex stage turns it over for Vulkan.
 cdef struct Placement:
     float view_projection[16]
     float model[16]
@@ -65,13 +67,20 @@ cdef class Material:
     cdef object __weakref__
     cdef public str name
     cdef VkShader _shader
-    # The bytes the block `Placement` is bound to: written before each draw.
+    # The bytes the buffer of `Placement` is bound to: written before each
+    # draw.
     cdef ShaderBuffer _placement
+    # What its vertex stage reads of a vertex, and where in the standard
+    # vertex each of them is.
+    cdef vkgl_attribute _attributes[4]
+    cdef int _attribute_count
+    # Whether the shader has a class of its own for `input`.
+    cdef bint _has_input
     # What a texture that was not given is.
     cdef VkImage _white
-    # What it was made of, for a copy.
+    # What it was made of, for a copy: what was given, and the SPIR-V.
     cdef object _source
-    cdef object _fragment
+    cdef object _module
     cdef float _color[4]
     cdef object _blend_name
     cdef int _blend

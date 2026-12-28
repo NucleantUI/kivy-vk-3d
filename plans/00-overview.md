@@ -4,10 +4,12 @@ Pre-plans for `../plan.md`: what each piece is, what was checked before
 writing it, and the order to do it in.
 
 **Status, 2026-12-28.** All five are built, with an example
-(`examples/viewer`) and 65 tests that draw and read pixels back
+(`examples/viewer`) and 66 tests that draw and read pixels back
 (`uv run pytest`). Each plan ends with a "Status" that says what was done
 and what turned out differently from what it planned; the text above it
-was brought up to date where it had become wrong.
+was brought up to date where it had become wrong. 03 was done over the
+same day, when PySpirv 0.0.2 came out: both stages of every shader are
+PySpirv now.
 
 What these plans rest on was tried first, in throwaway scripts against the
 kivy-vk in `../kivy-vk`; each plan says what under "Checked already".
@@ -16,7 +18,7 @@ kivy-vk in `../kivy-vk`; each plan says what under "Checked already".
 |---|---|---|---|
 | `01-object-loader.md` | fastgltf behind a small C++ shim, wrapped in Cython: a glTF file as buffers | medium | — |
 | `02-scene-and-camera.md` | `Scene3D`, a canvas that draws placed models through a camera | medium | 01 for models, 03 to draw |
-| `03-shaders.md` | The library's vertex stage, PySpirv fragment stages, materials | small | — |
+| `03-shaders.md` | Materials: both stages of a shader in PySpirv | small | — |
 | `04-object-textures.md` | Skia and PySpirv pictures as the textures of objects | small | 02, 03 |
 | `05-build.md` | The package, its dependencies, tests | small | — |
 
@@ -51,15 +53,17 @@ its `VkRenderContext` there.
    the library has its own canvas, in Cython, which makes the draw calls
    itself through the table `vulkan_direct_table()` returns. That is the
    extension point kivy-vk documents, and how kivy-vk-skia is built.
-3. **PySpirv is enough for the fragment stage, not for the vertex stage.**
-   A fragment stage takes textures and a class input, which is all that
-   painting an object needs. The vertex stage has no vertex buffers: only
-   `vertex_index` and one input. Filed as
+3. **PySpirv was enough for the fragment stage, not for the vertex
+   stage; since 0.0.2 it is enough for both.** A fragment stage took
+   textures and a class input, which is all that painting an object needs.
+   The vertex stage had no vertex buffers: only `vertex_index` and one
+   input. Filed as
    [PySpirv #4](https://github.com/NucleantUI/PySpirv/issues/4), as a
-   request for its SPIR-V output on Vulkan's terms. Until it is done the
-   vertex stage is the library's own, written in Vulkan GLSL and compiled
-   to SPIR-V, one for every mesh, and each material is a PySpirv fragment
-   stage. See 03.
+   request for its SPIR-V output on Vulkan's terms, and answered in 0.0.2
+   with vertex attributes, several class inputs and `discard()`. The first
+   version had a vertex stage of the library's own in Vulkan GLSL; now a
+   material is one PySpirv module with both stages, and the library gives
+   it `place()` to call. See 03.
 4. **fastgltf is at 1.0.3 and needs C++20**, plus simdjson 5.3.0 and
    simdutf 9.3.3 as single files. It decodes no images: Kivy's image
    provider (Skia, in kivy-vk) does that.
@@ -111,7 +115,8 @@ Later, each its own plan when it is wanted:
 - Shadows, PBR, normal maps, anti-aliasing.
 - Picking (which object is under the pointer).
 - Buffers kept on the GPU, and one program shared by materials (kivy-vk).
-- The vertex stage in PySpirv (PySpirv #4).
+- The size of a point, which a PySpirv vertex stage cannot write yet, and
+  mipmaps (03).
 - 3D physics. KivEnt has none; this is a renderer.
 - iOS and Android wheels: the code has nothing of a platform in it, so this
   is build configuration only (05).

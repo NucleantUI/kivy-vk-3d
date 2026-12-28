@@ -1,23 +1,25 @@
-# 03 — Shaders: the library's vertex stage, PySpirv materials
+# 03 — Shaders: materials in PySpirv
 
-Done: see "Status" at the end. Overview: `00-overview.md`.
+Done, and done over once: see "Status" at the end. Overview:
+`00-overview.md`.
 
 ## Goal
 
-A material is a PySpirv fragment stage. It gets everything about the
-surface it paints by name, takes textures and a class input of its own,
-and never deals with vertices:
+A material is a PySpirv module with both stages of a shader. Its vertex
+stage reads the mesh's vertices and where the scene puts them; its
+fragment stage paints the surface, with textures and a class of its own:
 
     from pyspirv import *
-    from kivy_vk_3d_shaders import Surface, unplaced, lit
+    from kivy_vk_3d_shaders import Placement, Surface, place, lit
 
 
     class Look:
         gain: float4
 
 
-    def vertex(vertex_index: int, instance_index: int) -> Surface:
-        return unplaced()       # stands in: the library places the vertices
+    def vertex(position: float3, normal: float3, texcoord: float2,
+               color: float4, placement: Placement) -> Surface:
+        return place(position, normal, texcoord, color, placement)
 
 
     def fragment(s: Surface, albedo: Texture, look: Look) -> float4:
@@ -29,36 +31,75 @@ and never deals with vertices:
     # or, while trying things out, the source itself (needs pyspirv):
     material = Material('look.py', input=Look(...), textures={'albedo': wood})
 
-## Why the vertex stage is not PySpirv
+`place()` is the library's: what a vertex stage usually does. A material
+that wants something else of its vertices writes its own.
 
-PySpirv's graphics target has no vertex buffers when it writes SPIR-V: the
-vertex stage reads `vertex_index`, `instance_index` and one input. A mesh
-from a file is a vertex buffer. Filed, with the two ways round it and why
-neither is good:
-[PySpirv #4](https://github.com/NucleantUI/PySpirv/issues/4). The request
-is for the SPIR-V output and is stated in Vulkan's terms (an `Input` with
-a `Location` and a name for each attribute); what PySpirv's other formats
-can or cannot do with it does not shape it.
+## What PySpirv gives, since 0.0.2
 
-So for now:
+Asked for in [PySpirv #4](https://github.com/NucleantUI/PySpirv/issues/4),
+as a request for its SPIR-V output in Vulkan's terms:
 
-- **One vertex stage for every mesh, the library's own**, in Vulkan GLSL:
-  `shaders/mesh.vert`, compiled to `mesh.vert.spv` by `glslangValidator`
-  and kept in the package. It reads the standard vertex of 01 and one
-  uniform block, places the vertex, and hands the surface on.
-- **A material's module is compiled by PySpirv with `target = "graphics"`**,
-  and only its `fragment_main` is used:
-  `VkShader(mesh_vert_spv, (material_spv, 'fragment_main'))`. kivy-vk takes
-  the stages of a shader from several modules already.
+- **Vertex attributes.** A parameter of `vertex` that is nothing else is
+  read from the vertex buffer, at locations 0, 1, 2… in the order of the
+  parameters, with its name kept in the module. Stride, offset and format
+  are the host's.
+- **Several class inputs**, each a buffer of its own. The first is at
+  binding 3; each further one comes after everything else the shader
+  binds, its textures included, the vertex stage's first. Which binding a
+  further class has therefore moves when a texture is added.
+- **`discard()`** and the derivatives in the fragment stage.
+- **Mipmaps**: `a(p, dx, dy)` and `a(p, lod)`. Not used here yet: the
+  textures kivy-vk hands over have one level.
 
-When PySpirv has attributes, `mesh.vert` becomes a PySpirv `vertex` that
-anyone can replace, and nothing else here changes: kivy-vk binds by name.
+Two modules of PySpirv still cannot share a pipeline, since both put their
+first class at binding 3. So the vertex stage is not a module of the
+library's that is paired with every material: it is a function of the
+library's, `place()`, that each material's own `vertex` calls.
+
+## What the scene tells a shader, and what a vertex is
+
+The scene writes one class at every draw, `Placement` of
+`kivy_vk_3d_shaders/surface.py`, 240 bytes in std430:
+
+| Field | What |
+|---|---|
+| `view_projection` | The world into clip space, y up and depth 0 to 1. PySpirv's vertex stage turns y over for Vulkan itself, so the scene hands it the camera's matrix with y turned back |
+| `model` | The mesh into the world |
+| `normal` | The same for normals |
+| `color` | The material's colour |
+| `light` | xyz: towards the light. w: the light there is without it |
+| `eye` | Where the camera is |
+
+`scene.pxd` has the same structure. A material is refused when its
+shader's `Placement` is not 240 bytes.
+
+Of a vertex a shader may take `position`, `normal`, `texcoord` and
+`color`, by those names: `Material` reads the names and locations out of
+the module and tells kivy-vk where in the 36-byte vertex of 01 each is.
+A shader that takes only `position` is fed only that.
+
+## Telling the buffers apart
+
+kivy-vk reflects a module's buffers by the names of their variables,
+`uInput` and `uInput_<Class>`, and by their bindings. Neither says for
+certain which is the scene's: the binding depends on what else the shader
+takes. PySpirv says it in the module: the structure inside each buffer has
+the class's name, with the module that defines it in front when it was
+imported, however it was imported. `_spirv.class_inputs()` reads that, so
+`Material` looks for `kivy_vk_3d_shaders.surface.Placement`:
+
+- that buffer is bound to the bytes the scene writes at every draw;
+- the first other class is the material's `input`;
+- further ones are given with `material.shader.set_block()`.
+
+A class of a material's own that happens to be called `Placement` has
+another name in the module, and is not taken for the scene's.
 
 ## The contract between the two stages
 
-A varying's location is its place in the class the vertex stage returns,
-whichever fields the fragment stage takes. So the class is the contract,
-and it lives in one PySpirv module that every material imports:
+There is none to keep any more: both stages are in one module, and PySpirv
+puts what `vertex` returns where `fragment` reads it. `Surface` is the
+class `place()` returns, and what `lit()` and `toward_eye()` take:
 
     class Surface:
         position: float4
@@ -69,30 +110,27 @@ and it lives in one PySpirv module that every material imports:
         light: float4     # xyz: towards the light; w: the light there is without it
         eye: float3       # where the camera is
 
-`mesh.vert` writes the same fields at the same locations (0 to 5). A test
-compares the two, so that changing one without the other fails.
-
-`light` and `eye` are the same for every vertex. They travel as varyings
-because a PySpirv shader has one input block, and that one belongs to the
-material's author.
+`light` and `eye` are the same for every vertex. They still travel with
+the surface, so that a fragment stage calls `lit(s)` and does not have to
+take the placement as well.
 
 ## Bindings
 
-All in set 0. PySpirv's numbers are fixed; the library takes the free one.
+All in set 0, and all PySpirv's.
 
 | Binding | What | Who writes it |
 |---|---|---|
-| 0 | `Placement`: view-projection, model, normal matrix, colour, light, eye | the scene, at every draw |
 | 1 | `Uniforms`: `timeInfo`, `res`, `mouseInfo` | kivy-vk, as for any PySpirv shader |
-| 3 | `uInput`: the material's class input | the material's `ShaderInput` |
+| 3 | The first class: `Placement`, when `vertex` takes it first | the scene, at every draw |
 | 4… | `uTex_<name>`: the `Texture` parameters | the material's textures |
+| after those | The other classes: the material's own | the material's `input` |
 
 ## Textures and which way up
 
 - Everything is compiled with `textures-top-down = true`, as zelda-vk is:
   kivy-vk hands every texture over top row first.
 - PySpirv's `uv` then has (0, 0) at the bottom left of the picture. glTF
-  has it at the top left. `mesh.vert` turns it over once
+  has it at the top left. `place()` turns it over once
   (`uv = (u, 1 − v)`), so that `albedo(s.uv)` is right for a model's own
   image and for a picture Skia drew.
 - A model's sampler says how its image wraps (repeat, by default) and
@@ -106,12 +144,13 @@ All in set 0. PySpirv's numbers are fixed; the library takes the free one.
 | `unlit` | The colour times the texture, no light |
 
 Both add what the surface gives off by itself (their input's `emissive`
-times the texture `emissive`), and both take an alpha cutoff. Their input
-is packed by `kivy_vk_3d.Look`.
+times the texture `emissive`), and both throw away what is under an alpha
+cutoff. Their input is packed by `kivy_vk_3d.Look`.
 
 And in the package `kivy_vk_3d_shaders`, for materials to import:
-`Surface`, `unplaced()`, `lit(s)` (how much light reaches the surface, 0
-to 1) and `toward_eye(s)` (the normal, on the side that is seen).
+`Placement`, `Surface`, `place()`, `lit(s)` (how much light reaches the
+surface, 0 to 1) and `toward_eye(s)` (the normal, on the side that is
+seen).
 
 It is a package of its own, beside `kivy_vk_3d` and not inside it:
 PySpirv compiles the `__init__.py` of every package above a module it
@@ -120,31 +159,14 @@ imports, and `kivy_vk_3d/__init__.py` is ordinary Python.
 A material with no texture given gets a white pixel for it, so `textured`
 serves coloured models too.
 
-## Checked already
-
-All on 2026-12-28, with pyspirv 0.0.1 and the kivy-vk beside this folder:
-
-- A vertex attribute as a `vertex` parameter is refused, and a list input
-  beside a class input is refused. (The messages are in the issue.)
-- Varyings keep the locations of their class's field order when
-  `fragment` takes only some of them.
-- A PySpirv module imports `Surface`, `unplaced` and `lit` from another
-  module under a dotted name, and `fragment(s: Surface, …)` takes the
-  class whole.
-- A GLSL vertex stage with three attributes and a uniform block at binding
-  0, with a PySpirv `fragment_main` that takes a texture and a class input,
-  links into one `VkShader` and draws the right pixels. kivy-vk reflects
-  all five resources and picks `uInput` as the input block.
-
 ## What to watch
 
-- **`discard()` is refused in the graphics target.** glTF's `MASK` alpha
-  mode cannot be done properly. Such a material is blended, and the
-  shader makes its alpha 0 under the cutoff and 1 over it. What is cut
-  out still writes its depth, so something drawn behind it later does not
-  show through the holes. In the issue.
-- **Textures are sampled at LOD 0.** No mipmaps reach the picture, so a
-  detailed texture far away shimmers. In the issue as well.
+- **A misspelled input is an attribute.** PySpirv takes any parameter of
+  `vertex` it does not know for one. `Material` refuses a name a vertex
+  here does not have, and says so.
+- **Points have no size.** A PySpirv vertex stage cannot write the size of
+  a point. MoltenVK supplies 1; on other drivers it is not defined. To
+  ask of PySpirv when points matter somewhere else than on a Mac.
 - **A program for each material.** Two materials from one `.spv` are two
   `VkShader`s, each compiling its own pipelines. A model with many
   materials takes a moment the first time it is drawn. Sharing a program
@@ -152,96 +174,41 @@ All on 2026-12-28, with pyspirv 0.0.1 and the kivy-vk beside this folder:
 - **The `.spv` files are build products kept in the source tree.** A test
   compiles the sources again and compares, where PySpirv is installed, so
   that a stale one does not go unnoticed.
-- **A material's `vertex` must return `Surface`.** One that returns
-  another class has other locations. The material checks the fragment
-  stage's inputs against `mesh.vert`'s outputs when it is made and says
-  what does not match.
-
-## Steps
-
-1. `shaders/mesh.vert`; `kivy_vk_3d_shaders/surface.py`, `textured.py`,
-   `unlit.py`.
-2. `tools/build_shaders.py`: glslangValidator for the vertex stage,
-   PySpirv's compiler for the rest, into `src/kivy_vk_3d/shaders/*.spv`.
-3. The `pyspirv.modules` entry point, so that an app's shaders can import
-   `kivy_vk_3d_shaders` when the library is installed.
-4. `Material`: the shader pair, the check of the varyings, the placement
-   block, colour, blending, culling.
+- **No mipmaps yet.** PySpirv reads them now; kivy-vk's textures would
+  have to have them, and its samplers let them be read.
 
 ## Status
 
-Done, 2026-12-28. `src/kivy_vk_3d/shaders/mesh.vert` and the three `.spv`
-files; `src/kivy_vk_3d_shaders/`; `src/kivy_vk_3d/compile.py` and
-`_spirv.py`; `tools/build_shaders.py`; `Material` in `scene.pyx`;
-`tests/test_shaders.py`, 9 tests. All three modules pass `spirv-val`.
+Done twice, both on 2026-12-28.
 
-Different from the plan, or added:
+**First, with PySpirv 0.0.1**, which had no vertex attributes and one
+class per shader: the vertex stage was the library's own in Vulkan GLSL
+(`shaders/mesh.vert`, compiled by `glslangValidator`), paired with the
+`fragment_main` of each material; a material's `vertex` only stood in, to
+declare the varyings; `MASK` was blended with a hard edge, and what was
+cut out still hid what was drawn behind it later. That is the first
+commit.
 
-- The PySpirv modules moved out of `kivy_vk_3d` into `kivy_vk_3d_shaders`
-  (see above).
-- `Material` also takes a `.py` source and compiles it on the spot, where
-  pyspirv is installed. `kivy_vk_3d.compile` has `compile_material()` for
-  that and `compile_picture()` for the pictures of 04.
-- The shaders that come with the library have an emissive texture and an
-  alpha cutoff, which the sample models needed (a helmet whose emissive
-  factor is 1 with a texture that says where; a model that tests `MASK`).
-- `mesh.vert` reads four attributes (position, normal, texture coordinate,
-  colour), and `Surface` has `toward_eye`, so that the back of a
-  double-sided surface is lit as a front.
+**Then, with PySpirv 0.0.2**, as described above. `mesh.vert`,
+`glslangValidator` and the check of one stage against the other are gone.
+What changed in the library:
 
-Next, when PySpirv has it released. The state on 2026-12-28, as the
-PySpirv side reported it and as its repository shows (pull request 5
-merged, 6 open, the latest release still 0.0.1), so nothing here uses it
-yet:
+- `kivy_vk_3d_shaders`: `Placement` and `place()` are new, `unplaced()`
+  is gone; `textured` and `unlit` have a real `vertex` and `discard()`.
+- `Material` takes the module whole; reads its attributes and its classes;
+  refuses a shader whose `vertex` takes no `position`, takes what a vertex
+  does not have, or does not take the scene's `Placement`, each with what
+  to do about it.
+- `load()` no longer blends a `MASK` material.
+- The scene hands the vertex stage y up.
 
-- **Vertex attributes** (merged): any `vertex` parameter that is not
-  something else is an attribute, at locations 0, 1, 2... in parameter
-  order, with its name kept. Rate, stride, offset and format are the
-  host's. `discard()` and derivatives work in the fragment stage.
-- **Several class inputs per shader** (open): the first class stays at
-  binding 3; each further one goes above everything else the shader binds,
-  textures included, the vertex stage's classes first (for instance
-  `Placement` 3, `albedo` 4, `Look` 5). The binding of a further class
-  moves when a texture is added, so it is found by reflection: the struct
-  in each buffer has the class's name. They are std430 read-only storage
-  buffers, not uniform blocks.
-- **Two PySpirv modules still cannot share a pipeline**: both start at
-  binding 3. Both stages have to be in one module.
-- Mipmapped sampling is not done yet.
+Everything drawn before is drawn the same: the 56 tests that draw scenes,
+models and pictures passed unchanged against the new vertex stage. With
+the shader tests rewritten and tests added for a material that places its
+vertices itself, for a cut-out that hides nothing, and for points and
+lines, there are 66.
 
-What follows for this library:
-
-- `MASK` can discard, and stop writing depth for what is cut out.
-- `mesh.vert` can become PySpirv, with both stages in the material's
-  module: its `vertex` takes the four attributes and the scene's
-  `Placement`, and returns what a function of `kivy_vk_3d_shaders` makes
-  of them. That shape was tried with PySpirv 0.0.1 (a function of another
-  module that takes the class input and builds the varyings compiles).
-  A material then also may place its vertices itself.
-
-      from kivy_vk_3d_shaders import Placement, Surface, place, lit
-
-      def vertex(position: float3, normal: float3, texcoord: float2,
-                 color: float4, placement: Placement) -> Surface:
-          return place(position, normal, texcoord, color, placement)
-
-- `Material` has to tell the scene's block from the material's own by
-  name, and give kivy-vk the other one as the input block, since which
-  binding it has is not fixed. The name to look for has the module in
-  front: a class that a shader imports is named
-  `<module that defines it>.<Class>` in the SPIR-V, however it was
-  imported, so the library's is `kivy_vk_3d_shaders.surface.Placement`
-  if that is where it is defined (as `Surface` is
-  `kivy_vk_3d_shaders.surface.Surface` in today's `.spv` files). Only a
-  class defined in the shader itself has its bare name. That also keeps
-  a material's own class called `Placement` from being taken for it.
-- The PySpirv side compiled this shape on its branch for several classes
-  (both classes and the vertex helper imported, four attributes, a
-  material class, one texture): valid, with `Placement` at binding 3, the
-  texture at 4 and the material's class at 5.
-- `Placement` becomes a storage buffer in std430. Its fields are matrices
-  and `float4`s, which are laid out the same as in the uniform block it is
-  today.
-- A material compiled the old way (a `vertex` that only stands in) has no
-  attributes in its vertex stage: that tells the two kinds apart, and it
-  can keep being paired with `mesh.vert`.
+Where things are: `src/kivy_vk_3d_shaders/`; `src/kivy_vk_3d/compile.py`
+and `_spirv.py`; the two `.spv` files in `src/kivy_vk_3d/shaders/`;
+`tools/build_shaders.py`; `Material` in `scene.pyx`;
+`tests/test_shaders.py`.

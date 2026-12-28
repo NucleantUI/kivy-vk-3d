@@ -4,8 +4,8 @@
 # find it where kivy-vk-3d is installed.
 #
 #     from pyspirv import *
-#     from kivy_vk_3d_shaders import Surface, unplaced, lit
+#     from kivy_vk_3d_shaders import Placement, Surface, place, lit
 
-from .surface import Surface, lit, toward_eye, unplaced
+from .surface import Placement, Surface, lit, place, toward_eye
 
-__all__ = ["Surface", "lit", "toward_eye", "unplaced"]
+__all__ = ["Placement", "Surface", "lit", "place", "toward_eye"]

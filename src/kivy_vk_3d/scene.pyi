@@ -300,8 +300,8 @@ class Look:
             texture ``emissive``, it is this times the texture.
         `cutoff`: float, defaults to 0
             With a number above 0, what has an alpha under it is not
-            painted and the rest is painted whole (glTF's ``MASK``). The
-            material has to be blended for it.
+            painted and the rest is painted whole (glTF's ``MASK``).
+            What is not painted hides nothing: the shader throws it away.
         `blended`: bool, defaults to False
             Whether the alpha is written. The material sets it, from its
             ``blend``.
@@ -324,14 +324,33 @@ class Look:
 
 
 class Material:
-    """How a surface is painted: the fragment stage of a shader, what it is
-    given, and how what it paints is laid over what is there.
+    """How a surface is painted: a shader, what it is given, and how what
+    it paints is laid over what is there.
 
-    The shader is one that comes with the library, or one's own, written in
-    PySpirv and compiled with ``target = "graphics"`` (see
-    ``kivy_vk_3d_shaders`` and the README). The library places the
-    vertices itself and hands the shader the surface: where it is, its
-    normal, its texture coordinate, its colour, the light and the camera.
+    The shader is one that comes with the library, or one's own: a PySpirv
+    module with a ``vertex`` and a ``fragment``, compiled with
+    ``target = "graphics"`` (see ``kivy_vk_3d_shaders`` and the README).
+
+    Its ``vertex`` takes what it needs of a vertex, by these names, and
+    the scene's ``Placement``, which says where the scene puts the mesh,
+    the material's colour, the light and the camera:
+
+    ============  ==========  =======================================
+    ``position``  ``float3``  has to be taken
+    ``normal``    ``float3``
+    ``texcoord``  ``float2``  glTF's: (0, 0) is the top left
+    ``color``     ``float4``  the vertex's colour, 0 to 1
+    ============  ==========  =======================================
+
+    ``place()`` of ``kivy_vk_3d_shaders`` makes of them the ``Surface``
+    that the fragment stage of most materials wants: where the surface
+    is, its normal, its texture coordinate, its colour, the light and the
+    camera. A ``vertex`` that does something else (moves the vertices,
+    hands on a class of its own) is as good.
+
+    A class of the shader's own, in either stage, is the material's
+    :attr:`input`. With several, it is the first, and
+    ``material.shader.set_block()`` gives the others.
 
     ``'textured'``, the default, paints the texture ``albedo`` times the
     colour, lit by the scene's light. ``'unlit'`` paints the same without
@@ -351,9 +370,10 @@ class Material:
             ``pyspirv`` is installed (for trying things out: an app ships
             the compiled file).
         `input`: ShaderInput or bytes, defaults to None
-            What the shader's class input is given, as kivy-vk's
-            ``VkShader.input``. A shader that comes with the library gets
-            a :class:`Look`.
+            What the shader's own class is given, as kivy-vk's
+            ``VkShader.input``: the fields in their order, each at its
+            std430 place. A shader that comes with the library gets a
+            :class:`Look`.
         `textures`: dict, defaults to None
             The shader's ``Texture`` parameters by name: a ``Texture`` of
             Kivy's, a ``VkImage`` or a ``VkCanvas`` each.
@@ -380,13 +400,14 @@ class Material:
 
     @property
     def shader(self) -> VkShader:
-        """The shader of kivy-vk's the material is: the library's vertex
-        stage and the material's fragment stage. Its ``resources`` say what
-        it takes."""
+        """The shader of kivy-vk's the material is. Its ``resources`` say
+        what it takes. The buffer of the scene's ``Placement`` is the
+        library's: it writes it at every draw."""
 
     @property
     def input(self) -> ShaderInput | BytesLike | None:
-        """What the shader's class input is given."""
+        """What the shader's own class is given. ``ValueError`` when
+        something is given to a shader that has no class of its own."""
 
     @input.setter
     def input(self, value: ShaderInput | BytesLike | None) -> None: ...

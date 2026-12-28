@@ -10,7 +10,8 @@ from typing import TYPE_CHECKING
 import pytest
 
 from kivy.graphics.texture import Texture
-from kivy_vk_3d import Look, Model, Scene3D, gltf, load
+from kivy_vk_3d import (
+    Geometry, Look, Material, Model, Scene3D, gltf, load)
 
 from helpers import (
     BLACK, BLUE, GREEN, RED, SQUARE, SQUARE_INDICES, WHITE, GltfFile, at,
@@ -221,6 +222,16 @@ def test_a_picture_with_holes() -> None:
     fbo, scene = shown()
     scene.place(model)
     assert near(at(fbo, *pixel_of(-.6, 0.)), BLACK)
+    assert near(at(fbo, *pixel_of(.6, 0.)), RED)
+    # Not blended: what is cut out is not there at all, so that what is
+    # put behind it afterwards shows through the hole and nowhere else.
+    material = model.materials[0]
+    assert material.blend is None and material.depth_write
+    assert material.input.cutoff == pytest.approx(.75)
+    scene.place(
+        Geometry.plane(4., 4.), position=(0., 0., -1.),
+        material=Material('unlit', color=(0., 0., 1., 1.)))
+    assert near(at(fbo, *pixel_of(-.6, 0.)), BLUE)
     assert near(at(fbo, *pixel_of(.6, 0.)), RED)
     # Under the half: all of it is painted, and none of it half.
     model = load(square(uv=True, image=picture, material={

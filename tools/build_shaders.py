@@ -4,24 +4,19 @@
     uv run tools/build_shaders.py            # writes the .spv files
     uv run tools/build_shaders.py --check    # says which ones are stale
 
-- ``src/kivy_vk_3d/shaders/mesh.vert`` (GLSL, the vertex stage of every
-  mesh) by ``glslangValidator``, which has to be on the PATH.
-- ``src/kivy_vk_3d_shaders/textured.py`` and ``unlit.py`` (PySpirv) by
-  PySpirv's compiler, which the ``dev`` group installs.
+``src/kivy_vk_3d_shaders/textured.py`` and ``unlit.py`` (PySpirv, both
+stages of each) by PySpirv's compiler, which the ``dev`` group installs.
 
 What they make is kept in the source tree, in ``src/kivy_vk_3d/shaders``,
-and goes into the wheel from there: whoever installs the library needs
-neither compiler.
+and goes into the wheel from there: whoever installs the library needs no
+compiler.
 """
 
 from __future__ import annotations
 
 import argparse
 import importlib.util
-import shutil
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
 from types import ModuleType
 
@@ -29,8 +24,6 @@ ROOT: Path = Path(__file__).resolve().parent.parent
 SHADERS: Path = ROOT / 'src' / 'kivy_vk_3d' / 'shaders'
 SOURCES: Path = ROOT / 'src' / 'kivy_vk_3d_shaders'
 
-#: The vertex stage, and what it is compiled to.
-VERTEX: Path = SHADERS / 'mesh.vert'
 #: The materials: each ``<name>.py`` of SOURCES into ``<name>.spv``.
 MATERIALS: tuple[str, ...] = ('textured', 'unlit')
 
@@ -47,27 +40,9 @@ def compile_module() -> ModuleType:
     return module
 
 
-def vertex_stage() -> bytes:
-    tool = shutil.which('glslangValidator')
-    if tool is None:
-        raise SystemExit(
-            'build_shaders: glslangValidator is not on the PATH (it comes '
-            'with the Vulkan SDK, and as "glslang" in Homebrew)')
-    with tempfile.TemporaryDirectory() as folder:
-        made = Path(folder) / 'mesh.vert.spv'
-        done = subprocess.run(
-            [tool, '-V', '--target-env', 'vulkan1.0', '--quiet', '-o',
-             str(made), str(VERTEX)],
-            capture_output=True, text=True)
-        if done.returncode != 0:
-            raise SystemExit('build_shaders: {}\n{}{}'.format(
-                VERTEX.name, done.stdout, done.stderr))
-        return made.read_bytes()
-
-
 def built() -> dict[Path, bytes]:
     compiler = compile_module()
-    made = {SHADERS / (VERTEX.name + '.spv'): vertex_stage()}
+    made: dict[Path, bytes] = {}
     for name in MATERIALS:
         try:
             made[SHADERS / (name + '.spv')] = compiler.compile_material(

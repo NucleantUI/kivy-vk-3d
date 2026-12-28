@@ -1,5 +1,5 @@
 from pyspirv import *
-from kivy_vk_3d_shaders import Surface, unplaced, lit
+from kivy_vk_3d_shaders import Placement, Surface, place, lit
 
 
 # kivy_vk_3d.Look packs it.
@@ -8,8 +8,8 @@ class Look:
     alpha: float4      # x: 1 when the surface is blended. y: the alpha below which it is not painted (0: none)
 
 
-def vertex(vertex_index: int, instance_index: int) -> Surface:
-    return unplaced()
+def vertex(position: float3, normal: float3, texcoord: float2, color: float4, placement: Placement) -> Surface:
+    return place(position, normal, texcoord, color, placement)
 
 
 # The texture times the colour, in the scene's light, and the light the
@@ -17,14 +17,9 @@ def vertex(vertex_index: int, instance_index: int) -> Surface:
 # when no picture is set for it). What a loaded model is painted with.
 def fragment(s: Surface, albedo: Texture, emissive: Texture, look: Look) -> float4:
     base = albedo(s.uv) * s.color
+    # A cutoff: what is under it is not there, and hides nothing.
+    if base.a < look.alpha.y:
+        discard()
     rgb = base.rgb * lit(s) + look.emissive.rgb * emissive(s.uv).rgb
-    alpha = base.a
-    if look.alpha.y > 0.0:
-        # A cutoff: what is under it is not there, the rest is all there.
-        if alpha < look.alpha.y:
-            alpha = 0.0
-        else:
-            alpha = 1.0
     # What is not blended is written as it is, and has no holes.
-    alpha = mix(1.0, alpha, look.alpha.x)
-    return float4(rgb, alpha)
+    return float4(rgb, mix(1.0, base.a, look.alpha.x))

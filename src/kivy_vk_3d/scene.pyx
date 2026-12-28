@@ -21,7 +21,7 @@ from kivy_vk.graphics.vk_instructions cimport (
 from kivy_vk.graphics.vulkan_backend.vkgl_direct cimport *
 from kivy_vk.graphics.vulkan_backend.vulkan_context cimport vulkan_direct_table
 
-from kivy_vk_3d._spirv import interface, mismatch
+from kivy_vk_3d._spirv import class_inputs, interface
 
 __all__ = (
     'Camera', 'Geometry', 'Look', 'Material', 'Node', 'Scene3D',
@@ -42,21 +42,18 @@ cdef enum:
 
 VERTEX_SIZE = _VERTEX_SIZE
 
-# Where the vertex stage reads it: the locations of shaders/mesh.vert, and
-# Vulkan's formats (3 floats, 2 floats, 4 bytes as 0 to 1).
-cdef vkgl_attribute _ATTRIBUTES[4]
-_ATTRIBUTES[0].location = 0
-_ATTRIBUTES[0].format = 106
-_ATTRIBUTES[0].offset = _VERTEX_POSITION
-_ATTRIBUTES[1].location = 1
-_ATTRIBUTES[1].format = 106
-_ATTRIBUTES[1].offset = _VERTEX_NORMAL
-_ATTRIBUTES[2].location = 2
-_ATTRIBUTES[2].format = 103
-_ATTRIBUTES[2].offset = _VERTEX_TEXCOORD
-_ATTRIBUTES[3].location = 3
-_ATTRIBUTES[3].format = 37
-_ATTRIBUTES[3].offset = _VERTEX_COLOR
+# What a material's vertex stage may read of a vertex, by the name of the
+# parameter of its `vertex`: where it is in the vertex, and Vulkan's format
+# for it (3 floats, 2 floats, 4 bytes as 0 to 1).
+cdef dict _ATTRIBUTES = {
+    'position': (_VERTEX_POSITION, 106),
+    'normal': (_VERTEX_NORMAL, 106),
+    'texcoord': (_VERTEX_TEXCOORD, 103),
+    'color': (_VERTEX_COLOR, 37),
+}
+# The class of kivy_vk_3d_shaders the scene writes at every draw, as PySpirv
+# names it in a module: with the module that defines it in front.
+cdef str _PLACEMENT = 'kivy_vk_3d_shaders.surface.Placement'
 
 # Vulkan's own numbers (VkPrimitiveTopology, VkBlendFactor then VkBlendOp
 # for colour and for alpha, VkCullModeFlags, VkFrontFace, VkCompareOp).
@@ -71,9 +68,9 @@ cdef dict _BLENDS = {
 cdef int _CULL_BACK = 2
 cdef int _COMPARE_LESS_OR_EQUAL = 3
 # The world's front faces are counter-clockwise, as glTF has them, and they
-# still are for Vulkan after the camera turned y over for its clip space:
-# Vulkan names the way round as it is seen with y up. Settled by drawing,
-# not by reasoning: tests/test_scene.py has the triangle that says so.
+# still are for Vulkan after y was turned over for its clip space: Vulkan
+# names the way round as it is seen with y up. Settled by drawing, not by
+# reasoning: tests/test_scene.py has the triangle that says so.
 cdef int _FRONT_FACE = 0
 
 SHIPPED_SHADERS = ('textured', 'unlit')
@@ -863,18 +860,8 @@ cdef bytes _stage(str name):
     return data
 
 
-cdef dict _vertex_outputs = None
-
-
-cdef dict _written():
-    # What the library's vertex stage hands a material's fragment stage.
-    global _vertex_outputs
-    if _vertex_outputs is None:
-        _vertex_outputs = interface(_stage('mesh.vert'))[1]
-    return _vertex_outputs
-
-
-cdef bytes _fragment_stage(shader):
+cdef bytes _module(shader):
+    # The SPIR-V of a material: both of its stages.
     if isinstance(shader, str) and shader in SHIPPED_SHADERS:
         return _stage(shader)
     if isinstance(shader, (bytes, bytearray, memoryview)):
@@ -914,47 +901,90 @@ cdef class Material:
             color=(1., 1., 1., 1.), blend=None, double_sided=False,
             depth_test=True, depth_write=None, animated=False, name=''):
         cdef dict resource
-        cdef dict placement = None
+        cdef dict blocks = {}
+        cdef int placement = -1
+        cdef int own = -1
         self.name = name
         self._source = shader
-        self._fragment = _fragment_stage(shader)
+        self._module = _module(shader)
         try:
-            read = interface(self._fragment, 'fragment_main')[0]
+            attributes = interface(self._module, 'vertex_main')[0]
+            interface(self._module, 'fragment_main')
+            classes = class_inputs(self._module)
         except ValueError as error:
             raise ValueError(
-                'Material: {} (a material is a PySpirv shader compiled '
-                'with target = "graphics")'.format(error)) from None
-        wrong = mismatch(_written(), read)
-        if wrong is not None:
+                'Material: {} (a material is a PySpirv shader with a '
+                '`vertex` and a `fragment`, compiled with target = '
+                '"graphics")'.format(error)) from None
+
+        # What the vertex stage reads of a vertex, by name.
+        self._attribute_count = 0
+        for attribute, location in sorted(
+                attributes.items(), key=lambda item: item[1]):
+            if attribute not in _ATTRIBUTES:
+                raise ValueError(
+                    'Material: its `vertex` takes `{}`, which a vertex '
+                    'here does not have: only {}. (A misspelled input is '
+                    'taken for one too.)'.format(
+                        attribute, ', '.join(_ATTRIBUTES)))
+            self._attributes[self._attribute_count].location = location
+            self._attributes[self._attribute_count].offset = \
+                _ATTRIBUTES[attribute][0]
+            self._attributes[self._attribute_count].format = \
+                _ATTRIBUTES[attribute][1]
+            self._attribute_count += 1
+        if 'position' not in attributes:
             raise ValueError(
-                'Material: the fragment stage reads {}. Its `vertex` has '
-                'to return the Surface of kivy_vk_3d_shaders: the library '
-                'places the vertices, and writes that class.'.format(wrong))
+                'Material: its `vertex` takes no `position`, so it places '
+                'nothing. It takes what it needs of a vertex and the '
+                'scene\'s Placement, as place() of kivy_vk_3d_shaders '
+                'does: def vertex(position: float3, normal: float3, '
+                'texcoord: float2, color: float4, placement: Placement) '
+                '-> Surface: return place(position, normal, texcoord, '
+                'color, placement)')
+
         if input is None and isinstance(shader, str) and \
                 shader in SHIPPED_SHADERS:
             input = Look()
-        self._shader = VkShader(
-            _stage('mesh.vert'), (self._fragment, 'fragment_main'),
-            animated=animated)
+        self._shader = VkShader(self._module, animated=animated)
 
+        # The scene's buffer and the material's own, told apart by the
+        # class each holds: which binding a class has depends on what else
+        # the shader takes.
         for resource in self._shader.resources:
-            if resource['kind'] == 'uniform_block' and \
-                    resource['type_name'] == 'Placement':
-                placement = resource
-        if placement is None or placement['size'] != sizeof(Placement):
+            if resource['kind'] in ('storage_block', 'uniform_block'):
+                blocks[resource['binding']] = resource
+        for binding in sorted(classes):
+            if binding not in blocks:
+                continue
+            if classes[binding] == _PLACEMENT:
+                placement = binding
+            elif own < 0:
+                own = binding
+        if placement < 0:
+            raise ValueError(
+                'Material: its shader does not take the scene\'s '
+                'Placement (it takes {}). Its `vertex` has a parameter '
+                '`placement: Placement`, the class of '
+                'kivy_vk_3d_shaders.'.format(
+                    ', '.join(classes[binding] for binding in sorted(classes))
+                    or 'no class'))
+        if blocks[placement]['size'] != sizeof(Placement):
             raise RuntimeError(
-                'kivy_vk_3d: the vertex stage and the library do not '
-                'agree on the block Placement ({} bytes here)'.format(
-                    sizeof(Placement)))
+                'kivy_vk_3d: the shader and the library do not agree on '
+                'Placement ({} bytes there, {} here)'.format(
+                    blocks[placement]['size'], sizeof(Placement)))
+        self._has_input = own >= 0
+        self._shader.input_block = blocks[own]['index'] if own >= 0 else None
         self._placement = ShaderBuffer(sizeof(Placement))
-        self._shader.set_block(placement['index'], self._placement)
+        self._shader.set_block(blocks[placement]['index'], self._placement)
 
         self._white = _white_image()
         for resource in self._shader.resources:
             if resource['kind'] == 'sampler':
                 self._shader.set_texture(resource['index'], self._white)
         if input is not None:
-            self._shader.input = input
+            self.input = input
         if textures:
             for key, texture in textures.items():
                 self.set_texture(key, texture)
@@ -990,6 +1020,10 @@ cdef class Material:
 
     @input.setter
     def input(self, value):
+        if value is not None and not self._has_input:
+            raise ValueError(
+                'Material: its shader takes no input: neither stage has a '
+                'parameter of a class of its own')
         self._shader.input = value
         self._look_follows()
 
@@ -1096,7 +1130,7 @@ cdef class Material:
             depth_write=self._depth_write, animated=self.animated,
             name=self.name)
         given.update(changes)
-        made = Material(self._fragment, **given)
+        made = Material(self._module, **given)
         made._source = self._source
         return made
 
@@ -1644,8 +1678,8 @@ cdef class Scene3D(VkCanvas):
         call.vertices = geometry._vertex_view.buf
         call.vertices_size = <size_t>geometry._vertex_view.len
         call.vertex_stride = _VERTEX_SIZE
-        call.attributes = _ATTRIBUTES
-        call.attribute_count = 4
+        call.attributes = material._attributes
+        call.attribute_count = material._attribute_count
         if geometry._has_indices:
             call.indices = geometry._index_view.buf
             call.index_size = geometry._index_size
@@ -1697,6 +1731,10 @@ cdef class Scene3D(VkCanvas):
         _multiply(projection, view, both)
         for index in range(16):
             frame.view_projection[index] = <float>both[index]
+        # The camera's projection is made for Vulkan, y down. A vertex
+        # stage of PySpirv's is handed y up, and turns it over itself.
+        for index in range(1, 16, 4):
+            frame.view_projection[index] = -frame.view_projection[index]
         for index in range(3):
             light[index] = -self._light[index]
             frame.eye[index] = <float>self._camera._position[index]

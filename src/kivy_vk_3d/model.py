@@ -83,21 +83,16 @@ def _material(source: gltf.Material, textures: list[Texture | None]
     look = Look(emissive=tuple(
         part * source.emissive_strength for part in source.emissive_factor))
     blend = None
-    depth_write = None
     if source.alpha_mode == 'blend':
         blend = 'alpha'
     elif source.alpha_mode == 'mask':
-        # Nothing of a fragment is thrown away in PySpirv's graphics
-        # target, so what is under the cutoff is blended away instead. It
-        # still writes its depth: see plans/03-shaders.md.
-        blend = 'alpha'
-        depth_write = True
+        # What is under the cutoff is thrown away by the shader: it is not
+        # painted and hides nothing. The rest is painted whole.
         look.cutoff = max(source.alpha_cutoff, 1e-6)
     material = Material(
         'unlit' if source.unlit else 'textured', input=look,
         color=source.base_color_factor, blend=blend,
-        double_sided=source.double_sided, depth_write=depth_write,
-        name=source.name)
+        double_sided=source.double_sided, name=source.name)
     for sampler, index in (('albedo', source.base_color_texture),
                            ('emissive', source.emissive_texture)):
         if index is not None and textures[index] is not None:

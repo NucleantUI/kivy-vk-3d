@@ -1,12 +1,11 @@
-# The shaders: the library's vertex stage, the materials that come with it,
-# and a material of one's own, written in PySpirv.
+# The shaders: the materials that come with the library, and a material of
+# one's own, written in PySpirv, both of its stages.
 #
-# What needs PySpirv's compiler or glslangValidator is skipped where they
-# are not installed: the library itself needs neither.
+# What needs PySpirv's compiler is skipped where it is not installed: the
+# library itself does not need it.
 
 from __future__ import annotations
 
-import shutil
 import struct
 import subprocess
 import sys
@@ -18,9 +17,9 @@ import pytest
 from kivy.clock import Clock
 from kivy.graphics.texture import Texture
 from kivy_vk_3d import SHIPPED_SHADERS, Geometry, Material, Scene3D
-from kivy_vk_3d._spirv import interface, mismatch
+from kivy_vk_3d._spirv import class_inputs, interface
 from kivy_vk_3d.compile import (
-    ShaderCompileError, compile_material, shader_modules)
+    ShaderCompileError, compile_material, compile_picture, shader_modules)
 
 from helpers import BLACK, BLUE, GREEN, RED, at, make_fbo, near
 
@@ -46,7 +45,7 @@ needs_pyspirv = pytest.mark.skipif(
 #: lit, with a picture laid over them.
 STRIPES: str = '''
 from pyspirv import *
-from kivy_vk_3d_shaders import Surface, unplaced, lit
+from kivy_vk_3d_shaders import Placement, Surface, place, lit
 
 
 class Stripes:
@@ -55,8 +54,8 @@ class Stripes:
     count: float
 
 
-def vertex(vertex_index: int, instance_index: int) -> Surface:
-    return unplaced()
+def vertex(position: float3, normal: float3, texcoord: float2, color: float4, placement: Placement) -> Surface:
+    return place(position, normal, texcoord, color, placement)
 
 
 def fragment(s: Surface, over: Texture, stripes: Stripes) -> float4:
@@ -66,34 +65,77 @@ def fragment(s: Surface, over: Texture, stripes: Stripes) -> float4:
     return float4(color.rgb * over(s.uv).rgb * s.color.rgb * lit(s), 1.0)
 '''
 
-#: The same thing with a `vertex` that returns a class of its own: its
-#: fields are at other places than the library writes.
-ASKEW: str = '''
+#: A material that places its vertices itself: it takes of a vertex only
+#: what it needs, hands its fragment stage a class of its own, and puts
+#: everything `shift` further along x. No class of its own for an input.
+SHIFTED: str = '''
+from pyspirv import *
+from kivy_vk_3d_shaders import Placement
+
+
+class Mine:
+    position: float4
+    tint: float4
+
+
+def vertex(position: float3, placement: Placement) -> Mine:
+    world = placement.model * float4(position, 1.0)
+    world.x += 1.0
+    return Mine(placement.view_projection * world, tint=placement.color)
+
+
+def fragment(m: Mine) -> float4:
+    return float4(m.tint.rgb, 1.0)
+'''
+
+#: What does not fit, each with what is wrong with it: a `vertex` that
+#: reads nothing of a vertex, one that asks for what a vertex here does not
+#: have, and one that does not take the scene's placement.
+NOWHERE: str = '''
 from pyspirv import *
 
 
 class Mine:
     position: float4
-    color: float4
     uv: float2
 
 
 def vertex(vertex_index: int, instance_index: int) -> Mine:
-    return Mine(float4(0.0, 0.0, 0.0, 1.0), color=float4(1.0), uv=float2(0.0))
+    return Mine(float4(0.0, 0.0, 0.0, 1.0), uv=float2(0.0))
 
 
 def fragment(m: Mine) -> float4:
-    return float4(m.color.rgb * m.uv.x, 1.0)
+    return float4(m.uv.x, 0.0, 0.0, 1.0)
+'''
+TANGENT: str = SHIFTED.replace(
+    'def vertex(position: float3, placement',
+    'def vertex(position: float3, tangent: float4, placement').replace(
+    'world.x += 1.0', 'world.x += tangent.x')
+UNPLACED: str = '''
+from pyspirv import *
+
+
+class Mine:
+    position: float4
+    uv: float2
+
+
+def vertex(position: float3, texcoord: float2) -> Mine:
+    return Mine(float4(position, 1.0), uv=texcoord)
+
+
+def fragment(m: Mine) -> float4:
+    return float4(m.uv.x, 0.0, 0.0, 1.0)
 '''
 
 #: One that moves: the time is the host's.
 PULSE: str = '''
 from pyspirv import *
-from kivy_vk_3d_shaders import Surface, unplaced
+from kivy_vk_3d_shaders import Placement, Surface, place
 
 
-def vertex(vertex_index: int, instance_index: int) -> Surface:
-    return unplaced()
+def vertex(position: float3, normal: float3, texcoord: float2, color: float4, placement: Placement) -> Surface:
+    return place(position, normal, texcoord, color, placement)
 
 
 def fragment(s: Surface, time: float) -> float4:
@@ -119,65 +161,68 @@ def shown() -> tuple[Fbo, Scene3D]:
 
 def test_what_comes_with_the_library_is_there() -> None:
     assert SHIPPED_SHADERS == ('textured', 'unlit')
-    for name in ('mesh.vert', *SHIPPED_SHADERS):
+    for name in SHIPPED_SHADERS:
         assert (SHADERS / (name + '.spv')).is_file()
 
 
-def test_the_two_stages_agree() -> None:
-    # The library's vertex stage writes what PySpirv's own vertex stage
-    # would write for the class Surface: the same names at the same
-    # places. Changing one without the other fails here.
-    _, written = interface((SHADERS / 'mesh.vert.spv').read_bytes())
-    assert written == {
-        'v_uv': 0, 'v_normal': 1, 'v_world': 2, 'v_color': 3, 'v_light': 4,
-        'v_eye': 5}
+def test_what_a_shader_says_of_itself() -> None:
+    # What kivy-vk's reflection does not say, read out of the module: what
+    # the vertex stage reads of a vertex, by the names of the parameters of
+    # `vertex` and in their order, and which class each buffer holds.
     for name in SHIPPED_SHADERS:
         data = (SHADERS / (name + '.spv')).read_bytes()
-        assert interface(data, 'vertex_main')[1] == written
+        attributes, written = interface(data, 'vertex_main')
+        assert attributes == {
+            'position': 0, 'normal': 1, 'texcoord': 2, 'color': 3}
+        assert written == {
+            'v_uv': 0, 'v_normal': 1, 'v_world': 2, 'v_color': 3,
+            'v_light': 4, 'v_eye': 5}
         read = interface(data, 'fragment_main')[0]
-        assert mismatch(written, read) is None
         assert set(read.values()) <= set(written.values())
+        # The scene's class first, with its module in front as PySpirv
+        # names what is imported; the material's own after the textures.
+        classes = class_inputs(data)
+        assert classes[3] == 'kivy_vk_3d_shaders.surface.Placement'
+        assert sorted(classes.values()) == [
+            'Look', 'kivy_vk_3d_shaders.surface.Placement']
+        assert max(classes) > 4
 
-    # The vertex stage reads the standard vertex.
-    vertex_inputs, _ = interface((SHADERS / 'mesh.vert.spv').read_bytes())
-    assert vertex_inputs == {
-        'position': 0, 'normal': 1, 'texcoord': 2, 'color': 3}
+    with pytest.raises(ValueError):
+        interface(b'\0' * 24)
+    with pytest.raises(ValueError):
+        class_inputs(b'\0' * 24)
+    with pytest.raises(ValueError):
+        interface(struct.pack('<5I', 0x07230203, 0x10000, 0, 1, 0), 'main')
+    assert class_inputs(struct.pack('<5I', 0x07230203, 0x10000, 0, 1, 0)) == {}
 
 
 def test_what_a_material_s_shader_takes() -> None:
     material = Material('textured')
     resources = {
-        resource['name'] or resource['type_name']: resource
+        resource['name']: resource
         for resource in material.shader.resources}
-    placement = resources['placement']
-    assert placement['kind'] == 'uniform_block'
-    assert (placement['set'], placement['binding']) == (0, 0)
+    # The scene's buffer: what the library writes at every draw.
+    placement = resources['uInput']
+    assert placement['kind'] == 'storage_block'
+    assert (placement['set'], placement['binding']) == (0, 3)
     assert [(member['name'], member['offset'])
             for member in placement['members']] == [
-        ('view_projection', 0), ('model', 64), ('normal_matrix', 128),
-        ('color', 192), ('light', 208), ('eye', 224)]
+        ('value.view_projection', 0), ('value.model', 64),
+        ('value.normal', 128), ('value.color', 192), ('value.light', 208),
+        ('value.eye', 224)]
     assert placement['size'] == 240
     assert resources['uTex_albedo']['kind'] == 'sampler'
-    # The material's own input is the one block left for it.
-    assert material.shader.input_block['name'] == 'uInput'
+    assert resources['uTex_emissive']['kind'] == 'sampler'
+    # What the vertex stage reads of a vertex.
+    assert [resources[name]['location'] for name in (
+        'position', 'normal', 'texcoord', 'color')] == [0, 1, 2, 3]
+    # The material's own input is the other buffer, wherever it is.
+    assert material.shader.input_block['name'] == 'uInput_Look'
+    assert material.shader.input_block['size'] == 32
     assert material.input.packed_size() == 32
 
 
-def test_mismatches_are_named() -> None:
-    written = {'v_uv': 0, 'v_normal': 1}
-    assert mismatch(written, {'f_uv': 0}) is None
-    assert mismatch(written, {'f_normal': 1, 'f_uv': 0}) is None
-    assert 'f_color at 1' in mismatch(written, {'f_color': 1})
-    assert 'nothing is written' in mismatch(written, {'f_uv': 4})
-    with pytest.raises(ValueError):
-        interface(b'\0' * 24)
-    with pytest.raises(ValueError):
-        interface(struct.pack('<5I', 0x07230203, 0x10000, 0, 1, 0), 'main')
-
-
-@pytest.mark.skipif(
-    not HAS_PYSPIRV or shutil.which('glslangValidator') is None,
-    reason='PySpirv\'s compiler and glslangValidator are needed')
+@needs_pyspirv
 def test_the_compiled_shaders_are_those_of_their_sources() -> None:
     done = subprocess.run(
         [sys.executable, str(ROOT / 'tools' / 'build_shaders.py'),
@@ -240,11 +285,55 @@ def test_a_material_of_one_s_own(tmp_path: Path) -> None:
 
 
 @needs_pyspirv
+def test_a_material_that_places_its_vertices_itself(tmp_path: Path) -> None:
+    source = tmp_path / 'shifted.py'
+    source.write_text(SHIFTED, encoding='utf-8')
+    material = Material(source, color=(0., 1., 0., 1.))
+    fbo, scene = shown()
+    scene.camera.position = (0., 0., 6.)
+    scene.place(Geometry.box(1.), material=material)
+    # One further along x than where the scene put it, and the right way
+    # up and round: the vertex stage is handed y up, as PySpirv has it.
+    middle = SIZE // 2
+    one = int(SIZE * .5 / (6. * 0.46630765815))
+    assert near(at(fbo, middle, middle), BLACK)
+    assert near(at(fbo, middle + one, middle), GREEN)
+    scene.root.children[0].position = (0., 1., 0.)
+    assert near(at(fbo, middle + one, middle), BLACK)
+    assert near(at(fbo, middle + one, middle + one), GREEN)
+
+    # It has no class of its own: nothing to give it.
+    assert material.input is None
+    assert material.shader.input_block is None
+    with pytest.raises(ValueError, match='takes no input'):
+        material.input = struct.pack('<4f', 1., 1., 1., 1.)
+    material.input = None
+
+
+@needs_pyspirv
 def test_a_material_that_does_not_fit_says_why(tmp_path: Path) -> None:
     source = tmp_path / 'askew.py'
-    source.write_text(ASKEW, encoding='utf-8')
-    with pytest.raises(ValueError, match='Surface'):
+    # A vertex stage that reads nothing of a vertex places nothing.
+    source.write_text(NOWHERE, encoding='utf-8')
+    with pytest.raises(ValueError, match='takes no `position`'):
         Material(source)
+    # What a vertex here does not have.
+    source.write_text(TANGENT, encoding='utf-8')
+    with pytest.raises(ValueError, match='`tangent`'):
+        Material(source)
+    # Where the scene puts it is in the scene's Placement.
+    source.write_text(UNPLACED, encoding='utf-8')
+    with pytest.raises(ValueError, match='Placement'):
+        Material(source)
+    # A fragment stage alone is no material.
+    with pytest.raises(ValueError, match='vertex_main'):
+        Material(compile_picture('flat.py', text='''
+from pyspirv import *
+
+
+def main(uv: float2) -> float4:
+    return float4(1.0)
+'''))
     # A source that does not compile says where.
     source.write_text(STRIPES.replace('fract(', 'frac('), encoding='utf-8')
     with pytest.raises(ShaderCompileError, match='askew.py:18'):
