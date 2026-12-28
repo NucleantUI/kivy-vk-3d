@@ -1,0 +1,28 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# kivy-vk-3d
+# The wheels uv takes Kivy from.
+wheelhouse/
+# fastgltf, simdjson and simdutf, as tools/fetch_dependencies.py fetches
+# them.
+deps/
+# What setup.py makes in the source tree: the extensions.
+src/kivy_vk_3d/gltf.cpp
+src/kivy_vk_3d/scene.c
+src/**/*.so
+# Kivy's settings, when KIVY_HOME is set to this folder for a run.
+.kivy/
+# The lock names the wheelhouse by its place on this machine.
+uv.lock
+
+# pytest
+.pytest_cache/

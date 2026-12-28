@@ -1,0 +1,11 @@
+# What an sdist needs beside the packages: the tools, and the three
+# libraries the loader is built from, so that building from an sdist
+# downloads nothing.
+include LICENSE
+include tools/*.py
+recursive-include deps *
+recursive-include src/kivy_vk_3d *.pyx *.pxd *.pyi *.h *.cpp py.typed
+recursive-include src/kivy_vk_3d/shaders *.vert *.spv
+exclude src/kivy_vk_3d/gltf.cpp src/kivy_vk_3d/scene.c
+recursive-include tests *.py
+recursive-include examples *.py

@@ -1,0 +1,100 @@
+[project]
+name = "kivy-vk-3d"
+version = "0.1.0"
+description = "3D in Kivy on Vulkan: glTF models placed in a scene, drawn through a camera into a canvas of Kivy's"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.13"
+# kivy-vk has the canvas the scene is, and draws what the scene tells it to.
+dependencies = [
+    "kivy>=2.3.2,<2.4",
+    "kivy-vk",
+]
+
+# A shader of an app's own imports the library's PySpirv modules by this
+# name when the library is installed: `from kivy_vk_3d_shaders import ...`.
+# They are a package of their own because PySpirv compiles every package
+# above a module it imports, and kivy_vk_3d itself is Python.
+[project.entry-points."pyspirv.modules"]
+kivy_vk_3d_shaders = "kivy_vk_3d_shaders"
+
+# The scene is compiled against the Cython declarations of Kivy and of
+# kivy-vk. The loader is C++ and needs neither.
+[build-system]
+requires = [
+    "setuptools>=77",
+    "Cython>=3.1,<3.4",
+    "kivy>=2.3.2,<2.4",
+    "kivy-vk",
+]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+namespaces = false
+
+# The stubs hold the documentation; the .pxd is what another extension
+# cimports. The shaders are in the wheel compiled, as tools/build_shaders.py
+# left them in the source tree. The sources of the extensions stay out of a
+# wheel.
+[tool.setuptools]
+include-package-data = false
+
+[tool.setuptools.package-data]
+kivy_vk_3d = [
+    "*.pyi", "*.pxd", "py.typed",
+    "shaders/*.spv", "shaders/*.vert",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    # tools/build_shaders.py: PySpirv's compiler, which runs as WebAssembly.
+    "pyspirv>=0.0.1",
+    "wasmtime>=25",
+]
+# The pictures Skia draws as the textures of objects: an example and a test.
+# The library does not import it.
+skia = ["kivy-vk-skia"]
+
+# Kivy comes from ./wheelhouse and from nowhere else: PyPI has a Kivy of the
+# same version, without what kivy-vk registers itself with. The wheel is the
+# one `uv run tools/build_kivy.py` builds in kivy-vk, copied from its
+# wheelhouse: kivy-vk names the same index, and uv reads that name from
+# this folder too.
+[[tool.uv.index]]
+name = "wheelhouse"
+url = "./wheelhouse"
+format = "flat"
+explicit = true
+
+# kivy-vk and kivy-vk-skia are built from their sources, beside this folder.
+[tool.uv.sources]
+kivy = { index = "wheelhouse" }
+kivy-vk = { path = "../kivy-vk" }
+kivy-vk-skia = { path = "../kivy-vk-skia" }
+
+# What `uv sync` and `uv run` build again for: the files written by hand,
+# what was fetched, and the declarations that are built against.
+[tool.uv]
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "setup.py" },
+    { file = "src/**/*.pyx" },
+    { file = "src/**/*.pxd" },
+    { file = "src/kivy_vk_3d/gltf_shim.*" },
+    { file = "deps/versions.json" },
+    { file = "wheelhouse/*.whl" },
+    { file = "../kivy-vk/src/kivy_vk/**/*.pxd" },
+]
+
+# setup.py builds for macOS 11 and newer, whatever starts the build.
+# delocate, which cibuildwheel runs on the wheel afterwards, takes the oldest
+# macOS from this variable, and cibuildwheel sets an older one by itself.
+[tool.cibuildwheel.macos.environment]
+MACOSX_DEPLOYMENT_TARGET = "11.0"
+PIP_FIND_LINKS = "$KIVY_WHEELS"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
