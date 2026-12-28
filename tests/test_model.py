@@ -242,6 +242,44 @@ def test_a_picture_with_holes() -> None:
     assert near(at(fbo, *pixel_of(.6, 0.)), RED)
 
 
+def test_a_picture_far_away_is_smooth() -> None:
+    # A checker of single pixels, seen from so far that a pixel of the
+    # screen covers several of its squares. Read through its mipmaps it is
+    # an even grey. Read at its full size it is black here and white there,
+    # and flickers when anything moves.
+    checker = png(64, 64, tuple(
+        tuple(WHITE if (x + y) % 2 else BLACK for x in range(64))
+        for y in range(64)))
+
+    def middle(sampler: dict) -> tuple[int, int]:
+        model = load(square(
+            uv=True, image=checker, material={}, sampler=sampler).binary())
+        fbo, scene = shown(30.)
+        scene.place(model)
+        reds = [at(fbo, x, y)[0] for x in range(97, 103)
+                for y in range(97, 103)]
+        return min(reds), max(reds)
+
+    # A file that says nothing of it gets mipmaps, as one that asks.
+    for sampler in ({}, {'minFilter': 9987}, {'minFilter': 9984}):
+        low, high = middle(sampler)
+        assert 112 <= low and high <= 144, (sampler, low, high)
+    # One that asks for the full size gets that.
+    low, high = middle({'minFilter': 9728})
+    assert low < 64 and high > 192
+
+
+def test_a_picture_of_any_size() -> None:
+    # Not a power of two wide and high: it has no mipmaps, and is there.
+    picture = png(6, 6, ((RED, ) * 6, ) * 6)
+    model = load(square(
+        uv=True, image=picture, material={}, sampler={}).binary())
+    fbo, scene = shown()
+    scene.place(model)
+    assert near(at(fbo, *pixel_of(0., 0.)), RED)
+    assert near(at(fbo, *pixel_of(.6, -.6)), RED)
+
+
 def test_a_file_with_its_picture_beside_it(tmp_path: Path) -> None:
     file = square(uv=True, material={})
     file.json['materials'][0]['pbrMetallicRoughness'] = {

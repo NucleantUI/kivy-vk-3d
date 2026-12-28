@@ -48,8 +48,10 @@ as a request for its SPIR-V output in Vulkan's terms:
   binds, its textures included, the vertex stage's first. Which binding a
   further class has therefore moves when a texture is added.
 - **`discard()`** and the derivatives in the fragment stage.
-- **Mipmaps**: `a(p, dx, dy)` and `a(p, lod)`. Not used here yet: the
-  textures kivy-vk hands over have one level.
+- **Mipmaps**: `a(p, dx, dy)` and `a(p, lod)`. `textured` and `unlit`
+  read their textures by the derivatives of `uv`, and `load()` makes a
+  model's textures with mipmaps where kivy-vk hands them to a shader as
+  they are: at sizes that are powers of two.
 
 Two modules of PySpirv still cannot share a pipeline, since both put their
 first class at binding 3. So the vertex stage is not a module of the
@@ -174,8 +176,13 @@ serves coloured models too.
 - **The `.spv` files are build products kept in the source tree.** A test
   compiles the sources again and compares, where PySpirv is installed, so
   that a stale one does not go unnoticed.
-- **No mipmaps yet.** PySpirv reads them now; kivy-vk's textures would
-  have to have them, and its samplers let them be read.
+- **Mipmaps only for whole textures at power-of-two sizes.** kivy-vk
+  hands a shader a texture as it is stored only when it is stored as the
+  picture it is, all of it. Anything else (a size that is not a power of
+  two with mipmaps, `Texture.create()` with `blit_buffer()`, an `Fbo`'s) is
+  copied into an image with one level. Written down first as "kivy-vk's
+  textures have one level", which was never tried and was wrong. In
+  [kivy-vk #1](https://github.com/NucleantUI/kivy-vk/issues/1).
 
 ## Status
 
@@ -206,7 +213,7 @@ Everything drawn before is drawn the same: the 56 tests that draw scenes,
 models and pictures passed unchanged against the new vertex stage. With
 the shader tests rewritten and tests added for a material that places its
 vertices itself, for a cut-out that hides nothing, and for points and
-lines, there are 66.
+lines, there were 66. Mipmaps came the same day, with two tests more: 68.
 
 Where things are: `src/kivy_vk_3d_shaders/`; `src/kivy_vk_3d/compile.py`
 and `_spirv.py`; the two `.spv` files in `src/kivy_vk_3d/shaders/`;

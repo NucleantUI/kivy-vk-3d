@@ -186,7 +186,9 @@ While trying things out, `Material('marble.py', ...)` compiles the source
 on the spot where `pyspirv` is installed.
 
 Two materials come with the library: `'textured'` (the texture `albedo`
-times the colour, lit) and `'unlit'`. Both also take a texture `emissive`
+times the colour, lit) and `'unlit'`. They read a texture through its
+mipmaps where it has them (`albedo(s.uv, dfdx(s.uv), dfdy(s.uv))`; a plain
+`albedo(s.uv)` reads its full size). Both also take a texture `emissive`
 and a `Look` as input (what the surface gives off by itself, an alpha
 cutoff).
 
@@ -231,9 +233,12 @@ uv run tools/build_shaders.py --check   # says which are stale
   normal maps, no roughness: the light is one direction and an ambient
   part, not PBR.
 - Models compressed with Draco or meshopt, and images as KTX2, are not read.
-- No anti-aliasing and no mipmaps: edges are jagged, and a detailed texture
-  far away shimmers. (PySpirv can read mipmaps since 0.0.2; the textures
-  Kivy hands over here have none.)
+- No anti-aliasing: edges are jagged.
+- A model's texture has mipmaps, so it does not shimmer far away, when it
+  is a power of two wide and high and the file does not ask for its full
+  size. At other sizes it has none: kivy-vk hands such a texture to a
+  shader as a copy with one level. The same goes for a texture made with
+  `Texture.create()` and for an `Fbo`'s.
 - Points are one pixel on macOS, where MoltenVK supplies the size. On other
   drivers the size of a point is not defined: a PySpirv vertex stage
   cannot write it yet.

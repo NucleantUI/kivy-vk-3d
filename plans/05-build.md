@@ -98,7 +98,7 @@ What is asserted is a colour at a place, with a little slack.
 ## Status
 
 Done, 2026-12-28, on macOS x86_64 with Python 3.13. `uv sync` builds both
-extensions against `../kivy-vk`; `uv run pytest` runs 66 tests in about 2
+extensions against `../kivy-vk`; `uv run pytest` runs 68 tests in about 2
 seconds; `uv run tools/build_shaders.py --check` says whether the `.spv`
 files in the tree are what their sources compile to.
 

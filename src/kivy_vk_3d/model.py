@@ -22,12 +22,15 @@ __all__ = ('Model', 'load')
 _EXTENSIONS: dict[str, str] = {
     'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp'}
 
-#: Kivy's textures have no mipmaps here, and PySpirv samples the largest
-#: picture of a texture only: what a file asks of the smaller ones is left.
+#: How a texture without mipmaps is filtered, by what a file asks for.
 _FILTERS: dict[str | None, str] = {
     None: 'linear', 'linear': 'linear', 'nearest': 'nearest',
     'nearest_mipmap_nearest': 'nearest', 'nearest_mipmap_linear': 'nearest',
     'linear_mipmap_nearest': 'linear', 'linear_mipmap_linear': 'linear'}
+
+#: What a file asks for that does without mipmaps. Anything else, and a
+#: file that says nothing, gets them.
+_NO_MIPMAPS: tuple[str, ...] = ('nearest', 'linear')
 
 
 def _extension(image: gltf.Image) -> str:
@@ -50,32 +53,55 @@ def _texture(
     # The image decoded by Kivy, sampled the way the file says. None, and a
     # line in the log, for one that cannot be had: the model is still
     # drawn, without it.
-    from kivy.core.image import Image as CoreImage
+    asked = sampler.min_filter if sampler is not None else None
+    mipmaps = asked not in _NO_MIPMAPS
     try:
-        if image.data is not None:
-            core = CoreImage(
-                BytesIO(image.data.tobytes()), ext=_extension(image),
-                nocache=True)
-        elif image.path is not None:
-            core = CoreImage(
-                resource_find(image.path) or image.path, nocache=True)
-        else:
-            raise ValueError('the file has neither its bytes nor a path')
-        texture = core.texture
-        if texture is None:
-            raise ValueError('nothing decodes it')
+        texture = _decoded(image, mipmaps)
+        if mipmaps and not _whole(texture):
+            # Not a power of two wide and high: Kivy makes a larger texture
+            # then and hands back a part of it, which kivy-vk gives a shader
+            # as a copy without mipmaps (and, today, a black one). So this
+            # one does without.
+            mipmaps = False
+            texture = _decoded(image, False)
     except Exception as error:
         Logger.warning('kivy_vk_3d: image {!r} left out: {}'.format(
             image.name or image.path or '', error))
         return None
+    # A texture of Kivy's wraps the same way in both directions.
+    texture.wrap = sampler.wrap_s if sampler is not None else 'repeat'
     if sampler is not None:
-        # A texture of Kivy's wraps the same way in both directions.
-        texture.wrap = sampler.wrap_s
         texture.mag_filter = _FILTERS[sampler.mag_filter]
-        texture.min_filter = _FILTERS[sampler.min_filter]
+    if mipmaps:
+        texture.min_filter = asked or 'linear_mipmap_linear'
     else:
-        texture.wrap = 'repeat'
+        texture.min_filter = _FILTERS[asked]
     return texture
+
+
+def _decoded(image: gltf.Image, mipmaps: bool) -> Texture:
+    from kivy.core.image import Image as CoreImage
+    if image.data is not None:
+        core = CoreImage(
+            BytesIO(image.data.tobytes()), ext=_extension(image),
+            nocache=True, mipmap=mipmaps)
+    elif image.path is not None:
+        core = CoreImage(
+            resource_find(image.path) or image.path, nocache=True,
+            mipmap=mipmaps)
+    else:
+        raise ValueError('the file has neither its bytes nor a path')
+    texture = core.texture
+    if texture is None:
+        raise ValueError('nothing decodes it')
+    return texture
+
+
+def _whole(texture: Texture) -> bool:
+    # Stored as the picture it is, all of it: what kivy-vk hands a shader
+    # as it is, with its mipmaps.
+    return tuple(texture.uvpos) == (0., 1.) and \
+        tuple(texture.uvsize) == (1., -1.)
 
 
 def _material(source: gltf.Material, textures: list[Texture | None]

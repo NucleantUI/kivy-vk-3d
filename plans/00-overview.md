@@ -4,7 +4,7 @@ Pre-plans for `../plan.md`: what each piece is, what was checked before
 writing it, and the order to do it in.
 
 **Status, 2026-12-28.** All five are built, with an example
-(`examples/viewer`) and 66 tests that draw and read pixels back
+(`examples/viewer`) and 68 tests that draw and read pixels back
 (`uv run pytest`). Each plan ends with a "Status" that says what was done
 and what turned out differently from what it planned; the text above it
 was brought up to date where it had become wrong. 03 was done over the
@@ -115,11 +115,25 @@ Later, each its own plan when it is wanted:
 - Shadows, PBR, normal maps, anti-aliasing.
 - Picking (which object is under the pointer).
 - Buffers kept on the GPU, and one program shared by materials (kivy-vk).
-- The size of a point, which a PySpirv vertex stage cannot write yet, and
-  mipmaps (03).
+- The size of a point, which a PySpirv vertex stage cannot write yet (03).
 - 3D physics. KivEnt has none; this is a renderer.
 - iOS and Android wheels: the code has nothing of a platform in it, so this
   is build configuration only (05).
+
+## What is asked of the libraries under this one
+
+All of it is in two issues, each made once from going through everything
+this library does and plans. Nothing in them blocks what is here.
+
+- [PySpirv #8](https://github.com/NucleantUI/PySpirv/issues/8): the size
+  of a point, a shader module inside an ordinary Python package, a public
+  way to compile from Python, a stage imported from a module, cube maps.
+- [kivy-vk #1](https://github.com/NucleantUI/kivy-vk/issues/1): a
+  mipmapped texture of an odd size is black in a shader (a bug), copied
+  textures lose their mipmaps, vertices uploaded at every draw, a program
+  for each shader, the name of the structure inside a block, Kivy's
+  instructions cut inside a nested canvas, the Kivy wheel, and for later
+  more samples, a depth to sample and cube images.
 
 ## Dependencies
 

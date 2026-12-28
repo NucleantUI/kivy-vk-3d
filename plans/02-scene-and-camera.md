@@ -121,7 +121,7 @@ set. A still scene costs one blit a frame.
 
 Done, 2026-12-28. `src/kivy_vk_3d/scene.pyx`, `scene.pxd`, `scene.pyi`,
 `model.py`, `controls.py`, `view.py` and their `.pyi`; `tests/test_scene.py`
-(31 tests), `test_model.py` (8), `test_view.py` (2, one of them reads what
+(31 tests), `test_model.py` (10), `test_view.py` (2, one of them reads what
 the window hands to the display).
 
 Different from the plan, or added:

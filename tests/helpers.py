@@ -188,8 +188,11 @@ SQUARE_UV: tuple[float, ...] = (0., 1., 1., 1., 1., 0., 0., 0.)
 
 def square(
         colors: Sequence[float] | None = None, uv: bool = False,
-        material: dict | None = None, image: bytes | None = None
+        material: dict | None = None, image: bytes | None = None,
+        sampler: dict | None = None
 ) -> GltfFile:
+    # `sampler` is how the image is read: by default its nearest pixel, at
+    # its full size, and its edges held.
     file = GltfFile()
     attributes: dict[str, int] = {}
     if uv:
@@ -205,7 +208,8 @@ def square(
                 'source': file.image(image),
                 'sampler': file.add('samplers', {
                     'magFilter': 9728, 'minFilter': 9728,
-                    'wrapS': 33071, 'wrapT': 33071})})
+                    'wrapS': 33071, 'wrapT': 33071}
+                    if sampler is None else sampler)})
             material.setdefault('pbrMetallicRoughness', {})[
                 'baseColorTexture'] = {'index': texture}
         index = file.add('materials', material)
