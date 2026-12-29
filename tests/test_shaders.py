@@ -42,20 +42,16 @@ needs_pyspirv = pytest.mark.skipif(
     not HAS_PYSPIRV, reason='PySpirv\'s compiler is not installed')
 
 #: A material of one's own: stripes of two colours along the surface,
-#: lit, with a picture laid over them.
+#: lit, with a picture laid over them. Its vertex stage is the library's.
 STRIPES: str = '''
 from pyspirv import *
-from kivy_vk_3d_shaders import Placement, Surface, place, lit
+from kivy_vk_3d.shaders import Surface, vertex, lit
 
 
 class Stripes:
     first: float4
     second: float4
     count: float
-
-
-def vertex(position: float3, normal: float3, texcoord: float2, color: float4, placement: Placement) -> Surface:
-    return place(position, normal, texcoord, color, placement)
 
 
 def fragment(s: Surface, over: Texture, stripes: Stripes) -> float4:
@@ -70,7 +66,7 @@ def fragment(s: Surface, over: Texture, stripes: Stripes) -> float4:
 #: everything `shift` further along x. No class of its own for an input.
 SHIFTED: str = '''
 from pyspirv import *
-from kivy_vk_3d_shaders import Placement
+from kivy_vk_3d.shaders import Placement
 
 
 class Mine:
@@ -131,11 +127,7 @@ def fragment(m: Mine) -> float4:
 #: One that moves: the time is the host's.
 PULSE: str = '''
 from pyspirv import *
-from kivy_vk_3d_shaders import Placement, Surface, place
-
-
-def vertex(position: float3, normal: float3, texcoord: float2, color: float4, placement: Placement) -> Surface:
-    return place(position, normal, texcoord, color, placement)
+from kivy_vk_3d.shaders import Surface, vertex
 
 
 def fragment(s: Surface, time: float) -> float4:
@@ -160,7 +152,7 @@ def shown() -> tuple[Fbo, Scene3D]:
 
 
 def test_what_comes_with_the_library_is_there() -> None:
-    assert SHIPPED_SHADERS == ('textured', 'unlit')
+    assert SHIPPED_SHADERS == ('textured', 'relief', 'unlit')
     for name in SHIPPED_SHADERS:
         assert (SHADERS / (name + '.spv')).is_file()
 
@@ -175,16 +167,17 @@ def test_what_a_shader_says_of_itself() -> None:
         assert attributes == {
             'position': 0, 'normal': 1, 'texcoord': 2, 'color': 3}
         assert written == {
-            'v_uv': 0, 'v_normal': 1, 'v_world': 2, 'v_color': 3,
-            'v_light': 4, 'v_eye': 5}
+            'v_point_size': 0, 'v_uv': 1, 'v_normal': 2, 'v_world': 3,
+            'v_color': 4, 'v_light': 5, 'v_eye': 6}
         read = interface(data, 'fragment_main')[0]
         assert set(read.values()) <= set(written.values())
-        # The scene's class first, with its module in front as PySpirv
-        # names what is imported; the material's own after the textures.
+        # The scene's class first, the materials' own after the textures,
+        # each with its module in front as PySpirv names what is imported.
         classes = class_inputs(data)
-        assert classes[3] == 'kivy_vk_3d_shaders.surface.Placement'
+        assert classes[3] == 'kivy_vk_3d.shaders.surface.Placement'
         assert sorted(classes.values()) == [
-            'Look', 'kivy_vk_3d_shaders.surface.Placement']
+            'kivy_vk_3d.shaders.look.Look',
+            'kivy_vk_3d.shaders.surface.Placement']
         assert max(classes) > 4
 
     with pytest.raises(ValueError):
@@ -213,13 +206,23 @@ def test_what_a_material_s_shader_takes() -> None:
     assert placement['size'] == 240
     assert resources['uTex_albedo']['kind'] == 'sampler'
     assert resources['uTex_emissive']['kind'] == 'sampler'
+    # The maps of bumps: a normal map, and a height. The normal map has
+    # the name of the vertex's normal, and is not taken for it.
+    assert resources['uTex_normal']['kind'] == 'sampler'
+    assert resources['uTex_height']['kind'] == 'sampler'
     # What the vertex stage reads of a vertex.
     assert [resources[name]['location'] for name in (
         'position', 'normal', 'texcoord', 'color')] == [0, 1, 2, 3]
     # The material's own input is the other buffer, wherever it is.
-    assert material.shader.input_block['name'] == 'uInput_Look'
-    assert material.shader.input_block['size'] == 32
-    assert material.input.packed_size() == 32
+    assert material.shader.input_block['name'] == \
+        'uInput_kivy_vk_3d.shaders.look.Look'
+    assert material.shader.input_block['size'] == 48
+    assert material.input.packed_size() == 48
+    # What is not lit has no bumps, and takes the same input.
+    unlit = Material('unlit')
+    assert unlit.shader.input_block['size'] == 48
+    assert 'uTex_normal' not in {
+        resource['name'] for resource in unlit.shader.resources}
 
 
 @needs_pyspirv
@@ -233,11 +236,43 @@ def test_the_compiled_shaders_are_those_of_their_sources() -> None:
 @needs_pyspirv
 def test_the_library_s_modules_are_found() -> None:
     modules = shader_modules()
-    assert 'kivy_vk_3d_shaders' in modules
-    assert 'kivy_vk_3d_shaders.surface' in modules
-    # Nothing of the library that is Python and not PySpirv.
-    assert not any(name.startswith('kivy_vk_3d.') for name in modules)
+    assert sorted(modules) == [
+        'kivy_vk_3d.shaders', 'kivy_vk_3d.shaders.look',
+        'kivy_vk_3d.shaders.relief', 'kivy_vk_3d.shaders.surface',
+        'kivy_vk_3d.shaders.textured', 'kivy_vk_3d.shaders.unlit']
+    # Nothing of the library that is Python and not PySpirv: PySpirv
+    # begins at kivy_vk_3d.shaders, and kivy_vk_3d above it is not read.
     assert 'kivy_vk_3d' not in modules
+
+
+@needs_pyspirv
+def test_pyspirv_finds_the_library_by_itself(tmp_path: Path) -> None:
+    # What an app does when it is built: PySpirv's own compiler, which is
+    # told nothing of this library. It finds `kivy_vk_3d.shaders` where the
+    # library is installed, by the entry point the library declares, and
+    # does not read kivy_vk_3d itself, which is Python.
+    import pyspirv_builder
+    source = tmp_path / 'stripes.py'
+    source.write_text(STRIPES, encoding='utf-8')
+    ours = compile_material(source)
+    theirs = pyspirv_builder.compile(
+        source, target='graphics', textures_top_down=True)
+    assert theirs.spirv == ours
+    # The vertex stage is the library's, imported as it is.
+    assert [(attribute.name, attribute.location)
+            for attribute in theirs.vertex_attributes] == [
+        ('position', 0), ('normal', 1), ('texcoord', 2), ('color', 3)]
+    assert [texture.name for texture in theirs.textures] == ['over']
+    assert [read.class_name for read in theirs.class_inputs] == [
+        'kivy_vk_3d.shaders.surface.Placement', 'Stripes']
+
+    # And from the command line.
+    done = subprocess.run(
+        [sys.executable, '-m', 'pyspirv_builder', str(source),
+         '-o', str(tmp_path / 'stripes.spv'), '--target', 'graphics',
+         '--textures-top-down'], capture_output=True, text=True)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert (tmp_path / 'stripes.spv').read_bytes() == ours
 
 
 @needs_pyspirv
@@ -336,7 +371,7 @@ def main(uv: float2) -> float4:
 '''))
     # A source that does not compile says where.
     source.write_text(STRIPES.replace('fract(', 'frac('), encoding='utf-8')
-    with pytest.raises(ShaderCompileError, match='askew.py:18'):
+    with pytest.raises(ShaderCompileError, match='askew.py:14'):
         Material(source)
     with pytest.raises(ShaderCompileError):
         compile_material('nowhere.py', text='def main() -> float4:\n    x')

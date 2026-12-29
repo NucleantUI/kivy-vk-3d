@@ -83,6 +83,8 @@ typedef struct kv3d_material {
     float emissive[3];
     float emissive_strength;
     float alpha_cutoff;
+    /* What the normal map's leaning is multiplied by; 1 without one. */
+    float normal_scale;
     int alpha_mode;
     int double_sided;
     int unlit;

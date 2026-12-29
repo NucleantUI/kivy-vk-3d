@@ -23,7 +23,7 @@ object.
 :mod:`kivy_vk_3d.controls`      :class:`OrbitControl`
 :mod:`kivy_vk_3d.gltf`          the file itself, as buffers
 :mod:`kivy_vk_3d.compile`       compiling a material written in PySpirv
-``kivy_vk_3d_shaders``          what such a material imports
+``kivy_vk_3d.shaders``          what such a material imports (PySpirv)
 ==============================  =========================================
 """
 

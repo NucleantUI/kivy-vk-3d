@@ -112,7 +112,7 @@ def test_what_skia_draws_is_the_skin_of_a_plane() -> None:
 
 
 def test_what_a_shader_makes_is_the_skin_of_a_plane() -> None:
-    pytest.importorskip('pyspirv_builder._compiler')
+    pytest.importorskip('pyspirv_builder')
     pytest.importorskip('wasmtime')
     from kivy_vk_3d.compile import compile_picture
     compiled = compile_picture('halves.py', text=HALVES)
@@ -130,7 +130,7 @@ def test_what_a_shader_makes_is_the_skin_of_a_plane() -> None:
 
 
 def test_a_picture_that_moves() -> None:
-    pytest.importorskip('pyspirv_builder._compiler')
+    pytest.importorskip('pyspirv_builder')
     pytest.importorskip('wasmtime')
     from kivy_vk_3d.compile import compile_picture
     compiled = compile_picture('pulse.py', text=PULSE)

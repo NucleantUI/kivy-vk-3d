@@ -7,9 +7,10 @@ from kivy_vk.graphics.vulkan_backend.vkgl_direct cimport (
     vkgl_attribute, vkgl_draw_call)
 
 
-# What the vertex stage is told for one draw: the class `Placement` of
-# kivy_vk_3d_shaders/surface.py, as std430 lays it out. Its view_projection
-# has y up: PySpirv's vertex stage turns it over for Vulkan.
+# What a material is told for one draw: the class `Placement` of
+# kivy_vk_3d/shaders/surface.py, as std430 lays it out. Its view_projection
+# has y up: PySpirv's vertex stage turns it over for Vulkan. The fourth
+# number of `eye` is how many pixels wide the material draws a point.
 cdef struct Placement:
     float view_projection[16]
     float model[16]
@@ -89,6 +90,8 @@ cdef class Material:
     cdef bint _depth_test
     # None: written unless the material is blended.
     cdef object _depth_write
+    # How many pixels wide a point is drawn.
+    cdef float _point_size
 
     cdef void _changed(self)
     cdef int _look_follows(self) except -1

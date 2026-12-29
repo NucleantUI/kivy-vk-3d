@@ -4,12 +4,12 @@
     uv run tools/build_shaders.py            # writes the .spv files
     uv run tools/build_shaders.py --check    # says which ones are stale
 
-``src/kivy_vk_3d_shaders/textured.py`` and ``unlit.py`` (PySpirv, both
-stages of each) by PySpirv's compiler, which the ``dev`` group installs.
+``textured.py``, ``relief.py`` and ``unlit.py`` of
+``src/kivy_vk_3d/shaders`` (PySpirv, both stages of each) by PySpirv's
+compiler, which the ``dev`` group installs.
 
-What they make is kept in the source tree, in ``src/kivy_vk_3d/shaders``,
-and goes into the wheel from there: whoever installs the library needs no
-compiler.
+What they make is kept in the source tree, beside them, and goes into the
+wheel from there: whoever installs the library needs no compiler.
 """
 
 from __future__ import annotations
@@ -22,10 +22,9 @@ from types import ModuleType
 
 ROOT: Path = Path(__file__).resolve().parent.parent
 SHADERS: Path = ROOT / 'src' / 'kivy_vk_3d' / 'shaders'
-SOURCES: Path = ROOT / 'src' / 'kivy_vk_3d_shaders'
 
-#: The materials: each ``<name>.py`` of SOURCES into ``<name>.spv``.
-MATERIALS: tuple[str, ...] = ('textured', 'unlit')
+#: The materials: each ``<name>.py`` of SHADERS into ``<name>.spv``.
+MATERIALS: tuple[str, ...] = ('textured', 'relief', 'unlit')
 
 
 def compile_module() -> ModuleType:
@@ -46,7 +45,7 @@ def built() -> dict[Path, bytes]:
     for name in MATERIALS:
         try:
             made[SHADERS / (name + '.spv')] = compiler.compile_material(
-                SOURCES / (name + '.py'))
+                SHADERS / (name + '.py'))
         except compiler.ShaderCompileError as error:
             raise SystemExit('build_shaders: {}'.format(error)) from None
     return made

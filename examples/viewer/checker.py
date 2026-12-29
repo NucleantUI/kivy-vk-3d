@@ -1,5 +1,5 @@
 from pyspirv import *
-from kivy_vk_3d_shaders import Placement, Surface, place, lit
+from kivy_vk_3d.shaders import Surface, vertex, lit
 
 
 # A material of the example's own: squares of two colours, lit by the
@@ -10,12 +10,8 @@ class Checker:
     squares: float4   # x: how many squares across the surface
 
 
-# Where the scene puts each vertex of the mesh: place() does what a
-# material's vertex stage usually does.
-def vertex(position: float3, normal: float3, texcoord: float2, color: float4, placement: Placement) -> Surface:
-    return place(position, normal, texcoord, color, placement)
-
-
+# The vertex stage is the library's, imported above: it puts each vertex
+# of the mesh where the scene has it. Only the painting is written here.
 def fragment(s: Surface, checker: Checker) -> float4:
     cell = floor(s.uv * checker.squares.x)
     odd = fract((cell.x + cell.y) * 0.5) * 2.0

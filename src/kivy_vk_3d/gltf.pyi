@@ -198,6 +198,11 @@ class Material:
     def normal_texture(self) -> int | None: ...
 
     @property
+    def normal_scale(self) -> float:
+        """What the leaning of the normal map is multiplied by; 1 when the
+        file does not say, and without a normal map."""
+
+    @property
     def occlusion_texture(self) -> int | None: ...
 
     @property

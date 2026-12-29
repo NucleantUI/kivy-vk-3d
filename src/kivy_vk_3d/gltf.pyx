@@ -55,6 +55,7 @@ cdef extern from "gltf_shim.h" nogil:
         float emissive[3]
         float emissive_strength
         float alpha_cutoff
+        float normal_scale
         int alpha_mode
         int double_sided
         int unlit
@@ -278,6 +279,7 @@ cdef class Material:
     cdef readonly float emissive_strength
     cdef readonly str alpha_mode
     cdef readonly float alpha_cutoff
+    cdef readonly float normal_scale
     cdef readonly bint double_sided
     cdef readonly bint unlit
     cdef readonly object base_color_texture
@@ -398,6 +400,7 @@ cdef Material _material(const kv3d_material *source):
     made.emissive_strength = source.emissive_strength
     made.alpha_mode = _ALPHA_MODES[source.alpha_mode]
     made.alpha_cutoff = source.alpha_cutoff
+    made.normal_scale = source.normal_scale
     made.double_sided = source.double_sided != 0
     made.unlit = source.unlit != 0
     made.base_color_texture = _index(source.base_color_texture)

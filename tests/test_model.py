@@ -191,25 +191,66 @@ def test_what_a_file_says_of_a_surface() -> None:
 
 def test_where_a_surface_gives_off_light() -> None:
     # Black with a picture of where it glows: red on the left, nothing on
-    # the right. The file's other maps are read by nothing here, and are
-    # not decoded.
+    # the right. The maps of the file that nothing here reads are not
+    # decoded.
     file = square(uv=True, material={
         'emissiveFactor': [1., 1., 1.],
         'pbrMetallicRoughness': {'baseColorFactor': [0., 0., 0., 1.]}})
     glow = file.add('textures', {'source': file.image(
         png(2, 1, ((RED, BLACK), ))), 'sampler': file.add('samplers', {
             'magFilter': 9728, 'minFilter': 9728})})
-    bumps = file.add('textures', {'source': file.image(
+    shade = file.add('textures', {'source': file.image(
         png(1, 1, ((BLUE, ), )))})
     file.json['materials'][0]['emissiveTexture'] = {'index': glow}
-    file.json['materials'][0]['normalTexture'] = {'index': bumps}
+    file.json['materials'][0]['occlusionTexture'] = {'index': shade}
+    file.json['materials'][0]['pbrMetallicRoughness'][
+        'metallicRoughnessTexture'] = {'index': shade}
     model = load(file.binary())
-    assert model.textures[bumps] is None
+    assert model.textures[shade] is None
     assert model.materials[0].textures == {'emissive': model.textures[glow]}
     fbo, scene = shown()
     scene.place(model)
     assert near(at(fbo, *pixel_of(-.6, 0.)), RED)
     assert near(at(fbo, *pixel_of(.6, 0.)), BLACK)
+
+
+def test_a_file_s_normal_map() -> None:
+    # A square that faces the camera, with a map that says it leans to the
+    # right at 45 degrees, and to take half of that.
+    leans = (218, 128, 218, 255)
+    file = square(uv=True, material={})
+    bumps = file.add('textures', {'source': file.image(
+        png(2, 2, ((leans, leans), (leans, leans))))})
+    file.json['materials'][0]['normalTexture'] = {
+        'index': bumps, 'scale': .5}
+    assert gltf.load(file.binary()).materials[0].normal_scale == .5
+    model = load(file.binary())
+    material = model.materials[0]
+    assert material.textures == {'normal': model.textures[bumps]}
+    assert material.input.bump == .5
+    fbo, scene = shown()
+    scene.ambient = 0.
+    scene.place(model)
+    middle = (SIZE // 2, SIZE // 2)
+    # Lit from the right it is brighter than from the left: 26.6 degrees.
+    scene.light_direction = (-1., 0., -1.)
+    assert near(at(fbo, *middle), (242, 242, 242, 255), 6)
+    scene.light_direction = (1., 0., -1.)
+    assert near(at(fbo, *middle), (81, 81, 81, 255), 6)
+
+    # A file that says nothing takes all of it; one without a map, none.
+    del file.json['materials'][0]['normalTexture']['scale']
+    model = load(file.binary())
+    assert model.materials[0].input.bump == 1.
+    assert gltf.load(square(material={}).binary()).materials[
+        0].normal_scale == 1.
+
+    # What is not lit has no bumps: its map is not even decoded.
+    file.json['materials'][0]['extensions'] = {'KHR_materials_unlit': {}}
+    file.json['extensionsUsed'] = ['KHR_materials_unlit']
+    model = load(file.binary())
+    assert model.textures[bumps] is None
+    assert model.materials[0].textures == {}
 
 
 def test_a_picture_with_holes() -> None:

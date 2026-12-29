@@ -345,6 +345,7 @@ void readMaterials(Store &store) {
         for (std::size_t part = 0; part < 3; part++) out.emissive[part] = (float)material.emissiveFactor[part];
         out.emissive_strength = (float)material.emissiveStrength;
         out.alpha_cutoff = (float)material.alphaCutoff;
+        out.normal_scale = material.normalTexture.has_value() ? (float)material.normalTexture->scale : 1.f;
         switch (material.alphaMode) {
         case fg::AlphaMode::Opaque: out.alpha_mode = KV3D_ALPHA_OPAQUE; break;
         case fg::AlphaMode::Mask: out.alpha_mode = KV3D_ALPHA_MASK; break;

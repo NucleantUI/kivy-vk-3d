@@ -13,6 +13,9 @@ a pinch goes nearer, and the right button or two fingers move it.
 | [`gallery/`](gallery/main.py) | The models in `models/`, one at a time, turning. Next and Previous or the arrow keys. A `.glb` or `.gltf` given on the command line or dropped on the window is added |
 | [`viewer/`](viewer/main.py) | A room with everything in it: a model in the middle (the damaged helmet, or the file given), shapes, a shape made from numbers, a crate that Skia paints again every second, a ball and a screen showing a PySpirv shader's picture, a floor painted by a PySpirv material, and Kivy's widgets over it |
 | [`material/`](material/main.py) | A material of one's own, written in PySpirv (`marble.py`), with a class of its own that the app packs and changes while it runs |
+| [`bumps/plate.py`](bumps/plate.py) | The least there is to bumps: one flat rectangle, a picture of heights that Skia draws, and a light that comes from where the pointer is |
+| [`bumps/parallax.py`](bumps/parallax.py) | The least there is to parallax mapping: one flat rectangle seen at a slant, a pavement whose colours and heights Skia draws. "Flat", "Bumps", "Parallax" and "Relief" show the same rectangle four ways: the last is as deep as it shows, so a ball lies on the drain's cover and water stands in the joints. The camera goes round by itself until it is dragged |
+| [`bumps/`](bumps/main.py) | Flat surfaces lit as if they had bumps, under a light that swings: a medal whose heights Skia draws again every second, a pond that a PySpirv picture ripples (`ripples.py`), a brick wall that a PySpirv material works out with no picture (`bricks.py`), and the damaged helmet with its file's normal map. The first three have parallax mapping as well. Buttons turn the bumps and the parallax off and on, a slider makes them lower and higher |
 | [`many/`](many/main.py) | One model read once and placed many times: 25 foxes, or `main.py 10` for 100, with the draws and the frames a second |
 
 ## The models
@@ -33,8 +36,9 @@ its path to the viewer or the gallery, or dropped on the gallery's window.
 
 ## What needs what
 
-- `viewer/` paints its crate with skia-python when kivy-vk-skia is
-  installed (`uv sync --group skia`), and with Kivy's own instructions
-  when it is not.
-- `viewer/` and `material/` compile PySpirv sources when they start, which
-  needs pyspirv. The `dev` group has it, and `uv sync` installs that group.
+- `viewer/` paints its crate and `bumps/` draws its plate, its pavement
+  and its medal with skia-python when kivy-vk-skia is installed (`uv sync
+  --group skia`), and with Kivy's own instructions when it is not.
+- `viewer/`, `material/` and `bumps/` compile PySpirv sources when they
+  start, which needs PySpirv's compiler (`pyspirv[compiler]`, 0.0.3 or
+  newer). The `dev` group has it, and `uv sync` installs that group.

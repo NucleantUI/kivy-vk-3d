@@ -22,7 +22,8 @@ from kivy_vk.graphics.vk_instructions import VkCanvas
 from kivy_vk_3d import (
     Camera, Geometry, Look, Material, Node, OrbitControl, Scene3D)
 
-from helpers import BLACK, BLUE, GREEN, RED, WHITE, at, make_fbo, near
+from helpers import (
+    BLACK, BLUE, GREEN, RED, WHITE, Pixel, at, make_fbo, near)
 
 if TYPE_CHECKING:
     from kivy.core.window import WindowBase
@@ -378,6 +379,475 @@ def test_the_light() -> None:
     assert near(at(fbo, *middle), (0, 0, 255, 255))
 
 
+def one_colour(pixel: tuple[int, ...]) -> Texture:
+    texture = Texture.create(size=(2, 2), colorfmt='rgba')
+    texture.blit_buffer(
+        bytes(pixel * 4), colorfmt='rgba', bufferfmt='ubyte')
+    return texture
+
+
+#: What a normal map has where the surface leans at 45 degrees to the right
+#: of the picture, and to its top: glTF's, 0 to 1 for -1 to 1.
+LEANS_RIGHT: tuple[int, ...] = (218, 128, 218, 255)
+LEANS_UP: tuple[int, ...] = (128, 218, 218, 255)
+#: A light that shines to the left and into the screen, and so on: it is
+#: straight over a surface that leans the other way at 45 degrees.
+FROM_RIGHT: tuple[float, ...] = (-1., 0., -1.)
+FROM_LEFT: tuple[float, ...] = (1., 0., -1.)
+FROM_ABOVE: tuple[float, ...] = (0., -1., -1.)
+FROM_BELOW: tuple[float, ...] = (0., 1., -1.)
+GREY_AT_45: Pixel = (180, 180, 180, 255)
+
+
+def test_a_normal_map_leans_the_surface() -> None:
+    fbo, scene = shown()
+    scene.ambient = 0.
+    material = Material(
+        'textured', textures={'normal': one_colour(LEANS_RIGHT)})
+    node = scene.place(Geometry.plane(2., 2.), material=material)
+    middle = (SIZE // 2, SIZE // 2)
+    slack = 6
+
+    # Lit as if it leaned to the right, though the plane faces the camera.
+    scene.light_direction = FROM_RIGHT
+    assert near(at(fbo, *middle), WHITE, slack)
+    scene.light_direction = FROM_LEFT
+    assert near(at(fbo, *middle), BLACK, slack)
+    scene.light_direction = (0., 0., -1.)
+    assert near(at(fbo, *middle), GREY_AT_45, slack)
+
+    # Green is the top of the picture.
+    material.set_texture('normal', one_colour(LEANS_UP))
+    scene.light_direction = FROM_ABOVE
+    assert near(at(fbo, *middle), WHITE, slack)
+    scene.light_direction = FROM_BELOW
+    assert near(at(fbo, *middle), BLACK, slack)
+
+    # Half of the leaning: 26.6 degrees, not 45.
+    material.input.bump = .5
+    material.update()
+    assert near(at(fbo, *middle), (81, 81, 81, 255), slack)
+    scene.light_direction = FROM_ABOVE
+    assert near(at(fbo, *middle), (242, 242, 242, 255), slack)
+    material.input.bump = 1.
+    material.update()
+
+    # The picture's top is the node's: turned a quarter round, to the left.
+    node.rotation = (0., 0., 90.)
+    scene.light_direction = FROM_LEFT
+    assert near(at(fbo, *middle), WHITE, slack)
+    scene.light_direction = FROM_RIGHT
+    assert near(at(fbo, *middle), BLACK, slack)
+    node.rotation = (0., 0., 0.)
+
+    # In a mirror the picture's right is on the left.
+    material.set_texture('normal', one_colour(LEANS_RIGHT))
+    node.scale = (-1., 1., 1.)
+    scene.light_direction = FROM_LEFT
+    assert near(at(fbo, *middle), WHITE, slack)
+    scene.light_direction = FROM_RIGHT
+    assert near(at(fbo, *middle), BLACK, slack)
+    node.scale = (1., 1., 1.)
+
+    # From behind, a sheet that leans to the right of its picture leans to
+    # the right of the camera too: the picture is seen mirrored, and the
+    # sheet from its other side.
+    material.double_sided = True
+    node.rotation = (0., 180., 0.)
+    scene.light_direction = FROM_RIGHT
+    assert near(at(fbo, *middle), WHITE, slack)
+    scene.light_direction = FROM_LEFT
+    assert near(at(fbo, *middle), BLACK, slack)
+    node.rotation = (0., 0., 0.)
+
+    # Without the map the plane is flat again.
+    assert material.textures == {'normal': material.shader.textures[
+        'uTex_normal']}
+    material.set_texture('normal', None)
+    assert material.textures == {}
+    scene.light_direction = (0., 0., -1.)
+    assert near(at(fbo, *middle), WHITE)
+    scene.light_direction = FROM_RIGHT
+    assert near(at(fbo, *middle), GREY_AT_45, slack)
+
+
+def ramp() -> Texture:
+    # Black on the left and white on the right, and between the middles of
+    # its two pixels every grey: over the middle half of a surface the
+    # height goes from 0 to 1.
+    texture = Texture.create(size=(2, 1), colorfmt='rgba')
+    texture.blit_buffer(
+        bytes(BLACK + WHITE), colorfmt='rgba', bufferfmt='ubyte')
+    texture.mag_filter = texture.min_filter = 'linear'
+    texture.wrap = 'clamp_to_edge'
+    return texture
+
+
+def test_a_height_map_makes_bumps() -> None:
+    fbo, scene = shown()
+    scene.ambient = 0.
+    # A plane 2 wide: its middle half is 1 wide, and white is 1 high. The
+    # surface rises to the right at 45 degrees there, so it faces left.
+    material = Material(
+        'textured', input=Look(height=1.), textures={'height': ramp()})
+    node = scene.place(Geometry.plane(2., 2.), material=material)
+    middle = (SIZE // 2, SIZE // 2)
+    slack = 8
+    scene.light_direction = FROM_LEFT
+    assert near(at(fbo, *middle), WHITE, slack)
+    scene.light_direction = FROM_RIGHT
+    assert near(at(fbo, *middle), BLACK, slack)
+    scene.light_direction = (0., 0., -1.)
+    assert near(at(fbo, *middle), GREY_AT_45, slack)
+    # Where the height does not change, the plane is as it was: at the
+    # edges, on the outer side of the middles of the two pixels.
+    for x in (-.8, .8):
+        assert near(at(fbo, *pixel_of(x, 0.)), WHITE, slack)
+
+    # Half as high: half as steep.
+    material.input.height = .5
+    material.update()
+    scene.light_direction = FROM_RIGHT
+    assert near(at(fbo, *middle), (81, 81, 81, 255), slack)
+    scene.light_direction = FROM_LEFT
+    assert near(at(fbo, *middle), (242, 242, 242, 255), slack)
+
+    # The height is the world's: a plane twice as wide rises half as
+    # steeply, and one seen from further away no differently.
+    material.input.height = 1.
+    material.update()
+    node.scale = (2., 1., 1.)
+    assert near(at(fbo, *middle), (242, 242, 242, 255), slack)
+    node.scale = (1., 1., 1.)
+    scene.camera.position = (0., 0., 12.)
+    assert near(at(fbo, *middle), WHITE, slack)
+    scene.camera.position = (0., 0., 6.)
+
+    # Turned, the rise turns with it.
+    node.rotation = (0., 0., 90.)
+    scene.light_direction = FROM_BELOW
+    assert near(at(fbo, *middle), WHITE, slack)
+    scene.light_direction = FROM_ABOVE
+    assert near(at(fbo, *middle), BLACK, slack)
+    node.rotation = (0., 0., 0.)
+
+    # Bumps on bumps: a normal map that leans to the right as much as the
+    # height leans to the left leaves the surface flat.
+    material.set_texture('normal', one_colour(LEANS_RIGHT))
+    scene.light_direction = (0., 0., -1.)
+    assert near(at(fbo, *middle), WHITE, slack)
+    scene.light_direction = FROM_LEFT
+    assert near(at(fbo, *middle), GREY_AT_45, slack)
+    material.set_texture('normal', None)
+
+    # No height at all: flat.
+    material.input.height = 0.
+    material.update()
+    scene.light_direction = (0., 0., -1.)
+    assert near(at(fbo, *middle), WHITE)
+
+
+def strip(*pixels: Pixel) -> Texture:
+    # Colours side by side from the left of a surface to its right, each
+    # as wide as the others, with sharp edges between.
+    texture = Texture.create(size=(len(pixels), 1), colorfmt='rgba')
+    texture.blit_buffer(
+        bytes(sum(pixels, ())), colorfmt='rgba', bufferfmt='ubyte')
+    texture.mag_filter = texture.min_filter = 'nearest'
+    texture.wrap = 'clamp_to_edge'
+    # Stored as a picture is, top row first: kivy-vk hands it to a shader
+    # as it is, with its sharp edges. A copy of it would be blurred.
+    texture.flip_vertical()
+    return texture
+
+
+#: How far a line at 45 degrees goes along for 1 down.
+SLANT: float = 2. ** -.5
+
+
+def on_turned(along: float) -> tuple[int, int]:
+    # Where the point `along` to the right of the middle of a plane is in
+    # the Fbo, when the plane is turned by 45 degrees about y: its right
+    # side away from the camera.
+    return pixel_of(along * SLANT, 0., 6. + along * SLANT)
+
+
+def test_a_height_map_has_depth() -> None:
+    fbo, scene = shown()
+    # No light in it: the colours as the pictures have them.
+    scene.ambient = 1.
+    # A plane 2 wide, red on its left half and green on its right, and all
+    # of it .2 under the top of its heights.
+    material = Material(
+        'textured', input=Look(height=.2, parallax=16),
+        textures={'albedo': strip(RED, GREEN), 'height': one_colour(BLACK)})
+    node = scene.place(Geometry.plane(2., 2.), material=material)
+
+    # Looked at straight on, everything is where it was.
+    assert near(at(fbo, *pixel_of(-.1, 0.)), RED)
+    assert near(at(fbo, *pixel_of(.1, 0.)), GREEN)
+
+    # Turned, its right side away: the eye is over its left, and its line
+    # goes to the right as it goes down, about .2 along for .2 down. A
+    # little left of the middle, the green of the right half is seen.
+    node.rotation = (0., 45., 0.)
+    assert near(at(fbo, *on_turned(-.1)), GREEN)
+    assert near(at(fbo, *on_turned(-.3)), RED)
+    assert near(at(fbo, *on_turned(.1)), GREEN)
+    # Turned the other way, the red of the left half is seen right of it.
+    node.rotation = (0., -45., 0.)
+    assert near(at(fbo, *pixel_of(.1 * SLANT, 0., 6. - .1 * SLANT)), RED)
+    assert near(at(fbo, *pixel_of(.3 * SLANT, 0., 6. - .3 * SLANT)), GREEN)
+    node.rotation = (0., 45., 0.)
+
+    # Half as deep: half as far.
+    material.input.height = .1
+    material.update()
+    assert near(at(fbo, *on_turned(-.05)), GREEN)
+    assert near(at(fbo, *on_turned(-.15)), RED)
+    material.input.height = .2
+    material.update()
+
+    # The depth is the world's: a plane twice as wide is as deep.
+    node.scale = (2., 1., 1.)
+    assert near(at(fbo, *on_turned(-.1)), GREEN)
+    assert near(at(fbo, *on_turned(-.3)), RED)
+    # In a mirror the green is on the left, and the red seen left of the
+    # middle.
+    node.scale = (-1., 1., 1.)
+    assert near(at(fbo, *on_turned(-.1)), RED)
+    assert near(at(fbo, *on_turned(-.3)), GREEN)
+    node.scale = (1., 1., 1.)
+
+    # The top of the heights is where the mesh is: nothing of it moves.
+    material.set_texture('height', one_colour(WHITE))
+    assert near(at(fbo, *on_turned(-.1)), RED)
+    # Under 0, white is the low side.
+    material.input.height = -.2
+    material.update()
+    assert near(at(fbo, *on_turned(-.1)), GREEN)
+    material.input.height = .2
+    material.update()
+    material.set_texture('height', one_colour(BLACK))
+
+    # From behind, a sheet is as deep: the eye is over the left of its
+    # picture again, which it sees mirrored.
+    material.double_sided = True
+    node.rotation = (0., 135., 0.)
+    assert near(at(fbo, *pixel_of(.1 * SLANT, 0., 6. - .1 * SLANT)), GREEN)
+    assert near(at(fbo, *pixel_of(.3 * SLANT, 0., 6. - .3 * SLANT)), RED)
+    material.double_sided = False
+
+    # Up and down as well. Turned about x, the top of the plane comes
+    # towards the camera: the eye is over its top, and the blue of the
+    # bottom half is seen above the middle.
+    rows = Texture.create(size=(1, 2), colorfmt='rgba')
+    rows.blit_buffer(bytes(GREEN + BLUE), colorfmt='rgba', bufferfmt='ubyte')
+    rows.mag_filter = rows.min_filter = 'nearest'
+    rows.flip_vertical()
+    material.set_texture('albedo', rows)
+    node.rotation = (45., 0., 0.)
+    assert near(at(fbo, *pixel_of(0., .1 * SLANT, 6. - .1 * SLANT)), BLUE)
+    assert near(at(fbo, *pixel_of(0., .3 * SLANT, 6. - .3 * SLANT)), GREEN)
+    material.set_texture('albedo', strip(RED, GREEN))
+    node.rotation = (0., 45., 0.)
+
+    # Followed in no steps, or without heights, the plane is flat.
+    material.input.parallax = 0
+    material.update()
+    assert near(at(fbo, *on_turned(-.1)), RED)
+    material.input.parallax = 16
+    material.update()
+    assert near(at(fbo, *on_turned(-.1)), GREEN)
+    material.set_texture('height', None)
+    assert near(at(fbo, *on_turned(-.1)), RED)
+
+
+def test_what_stands_out_hides_what_is_behind_it() -> None:
+    fbo, scene = shown()
+    scene.ambient = 1.
+    # A plane 2 wide in 8 colours: blue from its middle to .25 right of
+    # it, red on the left of that and green on the right. A step in its
+    # heights in the middle of the blue, .125 right of the middle: low on
+    # the left, .3 higher on the right.
+    step = strip(*(BLACK,) * 9 + (WHITE,) * 7)
+    material = Material(
+        'textured', input=Look(height=.3, parallax=32), textures={
+            'albedo': strip(RED, RED, RED, RED, BLUE, GREEN, GREEN, GREEN),
+            'height': step})
+    node = scene.place(Geometry.plane(2., 2.), material=material)
+    node.rotation = (0., 45., 0.)
+
+    # The low side is seen .3 further on: the blue where the red is.
+    assert near(at(fbo, *on_turned(-.2)), BLUE)
+    # In front of the step, the eye's line would be over the green by the
+    # time it is .3 down. It meets the step first, in the blue.
+    assert near(at(fbo, *on_turned(.05)), BLUE)
+    # The top of the step is where it was.
+    assert near(at(fbo, *on_turned(.2)), BLUE)
+    assert near(at(fbo, *on_turned(.3)), GREEN)
+
+    # Without the step, nothing is in the way of the line.
+    material.set_texture('height', one_colour(BLACK))
+    assert near(at(fbo, *on_turned(.05)), GREEN)
+
+
+@pytest.mark.parametrize('sheet_first', (False, True))
+def test_a_relief_is_as_deep_as_it_shows(sheet_first: bool) -> None:
+    fbo, scene = shown()
+    scene.ambient = 1.
+    # A red plane 2 wide, all of it .2 under the top of its heights, and a
+    # blue sheet half as wide behind it: behind the mesh, and in front of
+    # what the heights show.
+    look = Look(height=.2, parallax=16)
+    textures = {'albedo': one_colour(RED), 'height': one_colour(BLACK)}
+    flat = Material('textured', input=look, textures=textures)
+    deep = Material('relief', input=look.copy(), textures=textures)
+    group = Node()
+    scene.root.add(group)
+    plane = Node(geometry=Geometry.plane(2., 2.), material=flat)
+    sheet = Node(
+        geometry=Geometry.plane(1., 1.), material=plain((0., 0., 1., 1.)),
+        position=(0., 0., -.1))
+    # Whichever of the two is drawn first.
+    for node in (sheet, plane) if sheet_first else (plane, sheet):
+        group.add(node)
+    middle = pixel_of(0., 0.)
+    beside = pixel_of(.8, 0.)
+
+    # 'textured' shows its heights at the depth of its mesh, which the
+    # sheet is behind.
+    assert near(at(fbo, *middle), RED)
+    # 'relief' shows them where they are: under the sheet.
+    plane.material = deep
+    assert near(at(fbo, *middle), BLUE)
+    assert near(at(fbo, *beside), RED)
+    # As far under the mesh as the heights go, and no further.
+    sheet.position = (0., 0., -.3)
+    assert near(at(fbo, *middle), RED)
+    sheet.position = (0., 0., -.1)
+    assert near(at(fbo, *middle), BLUE)
+    deep.input.height = .05
+    deep.update()
+    assert near(at(fbo, *middle), RED)
+    deep.input.height = .2
+    deep.update()
+
+    # Seen at a slant too: what counts is how far under the mesh a thing
+    # is, not how far along the eye's line.
+    group.rotation = (0., 45., 0.)
+    assert near(at(fbo, *middle), BLUE)
+    sheet.position = (0., 0., -.3)
+    assert near(at(fbo, *middle), RED)
+    sheet.position = (0., 0., -.1)
+    group.rotation = (0., 0., 0.)
+
+    # The top of the heights is where the mesh is, and so is its depth.
+    deep.set_texture('height', one_colour(WHITE))
+    assert near(at(fbo, *middle), RED)
+    # Under 0, white is the low side.
+    deep.input.height = -.2
+    deep.update()
+    assert near(at(fbo, *middle), BLUE)
+    deep.input.height = .2
+    deep.update()
+    deep.set_texture('height', one_colour(BLACK))
+    assert near(at(fbo, *middle), BLUE)
+
+    # Without parallax nothing is shown under the mesh, and nothing is
+    # deeper than it.
+    deep.input.parallax = 0
+    deep.update()
+    assert near(at(fbo, *middle), RED)
+    deep.input.parallax = 16
+    deep.update()
+    deep.set_texture('height', None)
+    assert near(at(fbo, *middle), RED)
+
+    # What is in front of the mesh hides it, whatever its heights.
+    deep.set_texture('height', one_colour(BLACK))
+    sheet.position = (0., 0., .1)
+    assert near(at(fbo, *middle), BLUE)
+
+    # What is under the cutoff is not painted, and is nowhere: the sheet
+    # behind it is seen, also where it is further back than the heights.
+    sheet.position = (0., 0., -.3)
+    assert near(at(fbo, *middle), RED)
+    deep.set_texture('albedo', one_colour((255, 0, 0, 0)))
+    deep.input.cutoff = .5
+    deep.update()
+    assert near(at(fbo, *middle), BLUE)
+    assert near(at(fbo, *beside), BLACK)
+
+
+#: A material that works out its heights itself: a step up, a little right
+#: of its middle. `deep.x` is how far under the top the low side is, and
+#: `deep.y` in how many steps the eye's line is followed. It says how deep
+#: what it shows lies, as 'relief' does.
+SUNKEN_HALF: str = '''
+from pyspirv import *
+from kivy_vk_3d.shaders import Painted, Placement, Surface, depth_under, sunk_in, vertex
+
+
+class Hollow:
+    deep: float4
+
+
+def stepped(at: float2) -> float:
+    return step(0.5625, at.x)
+
+
+def fragment(s: Surface, albedo: Texture, hollow: Hollow, placement: Placement) -> Painted:
+    found = sunk_in(s, stepped, hollow.deep.x, steps=hollow.deep.y)
+    return Painted(albedo(found.xy, dfdx(s.uv), dfdy(s.uv)),
+                   depth_greater=depth_under(s, placement, found.z * hollow.deep.x))
+'''
+
+
+def test_heights_a_material_works_out_have_depth() -> None:
+    pytest.importorskip('pyspirv_builder')
+    pytest.importorskip('wasmtime')
+    from kivy_vk_3d.compile import compile_material
+    fbo, scene = shown()
+    scene.ambient = 1.
+    # The plane of the picture of heights with a step, with the same
+    # step: blue from its middle to .25 right of it, red on the left of
+    # that and green on the right; low on the left of the middle of the
+    # blue, .3 higher on the right.
+    material = Material(
+        compile_material('sunken_half.py', text=SUNKEN_HALF),
+        input=struct.pack('<4f', .3, 32., 0., 0.),
+        textures={'albedo': strip(
+            RED, RED, RED, RED, BLUE, GREEN, GREEN, GREEN)})
+    group = Node(rotation=(0., 45., 0.))
+    scene.root.add(group)
+    group.add(Node(geometry=Geometry.plane(2., 2.), material=material))
+
+    # What the picture showed: the low side .3 further on, the step in
+    # the way of the line, and the top where it was.
+    assert near(at(fbo, *on_turned(-.2)), BLUE)
+    assert near(at(fbo, *on_turned(.05)), BLUE)
+    assert near(at(fbo, *on_turned(.2)), BLUE)
+    assert near(at(fbo, *on_turned(.3)), GREEN)
+    # Half as deep, half as far.
+    material.input = struct.pack('<4f', .15, 32., 0., 0.)
+    assert near(at(fbo, *on_turned(-.2)), RED)
+    assert near(at(fbo, *on_turned(-.1)), BLUE)
+    material.input = struct.pack('<4f', .3, 32., 0., 0.)
+
+    # And it is as deep as it shows: a white sheet .1 under the mesh is
+    # over the low side, and under the top.
+    white = plain((1., 1., 1., 1.))
+    group.add(Node(
+        geometry=Geometry.plane(.4, .4), material=white,
+        position=(-.6, 0., -.1)))
+    group.add(Node(
+        geometry=Geometry.plane(.4, .4), material=white,
+        position=(.6, 0., -.1)))
+    assert near(at(fbo, *on_turned(-.6)), WHITE)
+    assert near(at(fbo, *on_turned(.6)), GREEN)
+
+
 def test_a_texture_is_the_right_way_up() -> None:
     # A picture of 2 x 2: red and green in its top row, blue and white
     # under them. Kivy's buffers have the bottom row first.
@@ -430,6 +900,16 @@ def test_a_material_can_be_copied() -> None:
     scene.place(Geometry.box(.6), position=(1.5, 0., 0.), material=second)
     assert near(at(fbo, *pixel_of(-1.5, 0.)), RED)
     assert near(at(fbo, *pixel_of(1.5, 0.)), BLUE)
+
+    # What a copy's look says is the first one's, in a look of its own.
+    deep = Material('textured', input=Look(
+        emissive=(.1, .2, .3), cutoff=.5, bump=.25, height=.04, parallax=24))
+    look = deep.copy().input
+    assert look is not deep.input
+    assert (tuple(look.emissive), look.cutoff, look.bump, look.height,
+            look.parallax) == ((.1, .2, .3), .5, .25, .04, 24)
+    # And how wide it draws a point.
+    assert Material('unlit', point_size=4.).copy().point_size == 4.
 
 
 def test_what_a_material_refuses() -> None:
@@ -569,6 +1049,48 @@ def test_points_and_lines() -> None:
         for place in not_there:
             assert not drawn(*place), (mode, place)
         assert not drawn(0., .6), mode
+
+
+def test_a_point_is_as_wide_as_its_material_says() -> None:
+    fbo, scene = shown()
+    material = plain((1., 0., 0., 1.), point_size=9.)
+    assert material.point_size == 9.
+    scene.place(
+        Geometry.from_arrays((0., 0., 0.), mode='points'), material=material)
+    across, up = pixel_of(0., 0.)
+
+    def painted() -> tuple[int, int]:
+        # How many pixels wide and high what is red round the point is.
+        fbo.draw()
+        pixels = fbo.pixels
+        red = [
+            (x, y) for x in range(across - 20, across + 21)
+            for y in range(up - 20, up + 21)
+            if near(tuple(pixels[(y * SIZE + x) * 4:][:4]), RED)]
+        if not red:
+            return 0, 0
+        columns = {x for x, _ in red}
+        rows = {y for _, y in red}
+        # A square, all of it.
+        assert len(red) == len(columns) * len(rows)
+        assert abs(min(columns) + max(columns) - 2 * across) <= 2
+        assert abs(min(rows) + max(rows) - 2 * up) <= 2
+        return len(columns), len(rows)
+
+    # A square that many pixels wide, round where the vertex is.
+    assert painted() == (9, 9)
+    material.point_size = 3.
+    assert painted() == (3, 3)
+    # One pixel, unless something else is said.
+    scene.root.children[0].material = plain((1., 0., 0., 1.))
+    assert painted() == (1, 1)
+    # The shaders that are lit draw them as wide.
+    scene.ambient = 1.
+    scene.root.children[0].material = Material(
+        'textured', color=(1., 0., 0., 1.), point_size=5.)
+    assert painted() == (5, 5)
+    with pytest.raises(ValueError, match='point_size'):
+        material.point_size = 0.
 
 
 def test_the_tree_of_nodes() -> None:

@@ -1,5 +1,5 @@
 from pyspirv import *
-from kivy_vk_3d_shaders import Placement, Surface, place, lit
+from kivy_vk_3d.shaders import Surface, vertex, lit
 
 
 # What main.py packs: 8 floats.
@@ -8,13 +8,9 @@ class Marble:
     scale: float4   # x: how many veins. y: how far they have drifted
 
 
-def vertex(position: float3, normal: float3, texcoord: float2, color: float4,
-           placement: Placement) -> Surface:
-    return place(position, normal, texcoord, color, placement)
-
-
 # Veins through the stone, by where the surface is in the world: they run
-# on from one object into the next.
+# on from one object into the next. The vertex stage is the library's,
+# imported above: it puts each vertex where the scene has it.
 def fragment(s: Surface, marble: Marble) -> float4:
     wave = s.world.x * marble.scale.x + sin(s.world.y * 3.0 + marble.scale.y) * 2.0 + s.world.z * 1.7
     veins = pow(0.5 + 0.5 * sin(wave), 6.0)

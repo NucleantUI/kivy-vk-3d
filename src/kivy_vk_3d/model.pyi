@@ -18,13 +18,17 @@ its textures and its materials.
 
 Its images are decoded by Kivy's image loaders, so a file can have what
 they read (PNG and JPEG everywhere). Only the images a material paints
-with are decoded: the colour and the light a surface gives off. The
-normal, roughness and occlusion maps of a file are not used yet.
+with are decoded: the colour, the light a surface gives off, and the
+normal map. The roughness and occlusion maps of a file are not used yet.
 
 A material of the file becomes a :class:`~kivy_vk_3d.scene.Material` of
 ``'textured'``, or of ``'unlit'`` where the file says so, with the file's
-colour, its two textures, its two sides and its alpha mode: ``BLEND`` is
-blended, and of ``MASK`` what is under the cutoff is not painted.
+colour, its textures (``albedo``, ``emissive``, and ``normal`` with the
+file's scale as the ``bump`` of its :class:`~kivy_vk_3d.scene.Look`), its
+two sides and its alpha mode: ``BLEND`` is blended, and of ``MASK`` what
+is under the cutoff is not painted. The tangents of a file are not read:
+which way a normal map lies on the surface is worked out where it is
+drawn.
 
 Main thread only, as it makes textures. (:func:`kivy_vk_3d.gltf.load`,
 which reads the file without them, runs anywhere.)

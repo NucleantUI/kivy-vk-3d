@@ -14,7 +14,7 @@ and `uv run pytest` draws real pictures and reads them back.
         pyproject.toml  setup.py  MANIFEST.in  README.md  LICENSE
         tools/
             fetch_dependencies.py     fastgltf, simdjson, simdutf -> deps/
-            build_shaders.py          kivy_vk_3d_shaders/*.py -> *.spv
+            build_shaders.py          kivy_vk_3d/shaders/*.py -> *.spv
         deps/                         fetched, not kept in git
         wheelhouse/                   the Kivy wheel kivy-vk built, a copy
         src/kivy_vk_3d/
@@ -23,10 +23,10 @@ and `uv run pytest` draws real pictures and reads them back.
             scene.pyx  scene.pxd  scene.pyi                       plan 02
             model.py  controls.py  view.py  and their .pyi        plan 02
             compile.py  _spirv.py                                 plan 03
-            shaders/  *.spv                                       plan 03
-        src/kivy_vk_3d_shaders/                                   plan 03
-            __init__.py  surface.py  textured.py  unlit.py
-        examples/                     duck, gallery, viewer, material, many
+            shaders/                                              plan 03
+                __init__.py  surface.py  look.py                  PySpirv, not Python
+                textured.py  relief.py  unlit.py  and their .spv
+        examples/                     duck, gallery, viewer, material, bumps, many
             models/                   a helmet, a duck and a fox, with their licences
             fetch_models.py           more sample models -> models/more/
         tests/
@@ -55,8 +55,8 @@ wheel, so that another extension can inherit `Scene3D` in Cython.
 - **kivy-vk-skia** as a path source in a group of its own, `skia`
   (`uv sync --group skia`): for the test and the example of plan 04. The
   library does not import it, and the test is skipped without it.
-- **pyspirv** (0.0.2 or newer) and **wasmtime** in the dev group, for
-  `build_shaders.py` and for materials given as source. Nothing else
+- **pyspirv[compiler]** (0.0.3 or newer; the extra brings wasmtime) in the
+  dev group, for `build_shaders.py` and for materials given as source. Nothing else
   compiles a shader: the first version also needed `glslangValidator`,
   for a vertex stage in GLSL that is gone (03).
 - zelda-vk's index is not used. It stays the fallback if a path source
@@ -100,7 +100,7 @@ What is asserted is a colour at a place, with a little slack.
 ## Status
 
 Done, 2026-12-28, on macOS x86_64 with Python 3.13. `uv sync` builds both
-extensions against `../kivy-vk`; `uv run pytest` runs 68 tests in about 2
+extensions against `../kivy-vk`; `uv run pytest` runs 78 tests in about 5
 seconds; `uv run tools/build_shaders.py --check` says whether the `.spv`
 files in the tree are what their sources compile to.
 

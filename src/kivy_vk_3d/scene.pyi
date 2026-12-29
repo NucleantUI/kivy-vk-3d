@@ -52,8 +52,8 @@ VERTEX_SIZE: int
 """The bytes of one vertex: 36. See :class:`Geometry`."""
 
 SHIPPED_SHADERS: tuple[str, ...]
-"""The names of the materials that come with the library: ``'textured'``
-and ``'unlit'``."""
+"""The names of the materials that come with the library: ``'textured'``,
+``'relief'`` and ``'unlit'``."""
 
 
 class Camera:
@@ -305,15 +305,44 @@ class Look:
         `blended`: bool, defaults to False
             Whether the alpha is written. The material sets it, from its
             ``blend``.
+        `bump`: float, defaults to 1
+            How much of the leaning of the texture ``normal`` is taken:
+            glTF's scale of a normal map. 0 is none of it.
+        `height`: float, defaults to 0.02
+            How high white is over black in the texture ``height``, in the
+            units of the world. It is the world's and not the mesh's: a
+            node made twice as large has bumps as high as before, which
+            are half as steep. Under 0, white is the low side.
+        `parallax`: int, defaults to 0
+            With a number above 0, the texture ``height`` has parallax as
+            well as light (parallax mapping): for every pixel the eye's
+            line is followed down into the heights, in that many steps at
+            most, and every texture of the material is read where the
+            line meets them. What stands out hides what is behind it. The
+            top of the heights is where the mesh is, and the rest is under
+            it. Every step reads the texture once: 32 do for heights that
+            are a few hundredths of what the surface is wide. 0 leaves the
+            bumps in the light alone. In ``'relief'`` what is found is
+            also as deep as it is shown: see :class:`Material`.
+        `mapped`: bool, defaults to False
+            Whether there is a texture ``normal``. The material sets it.
+        `raised`: bool, defaults to False
+            Whether there is a texture ``height``. The material sets it.
     """
 
     emissive: Sequence[float]
     cutoff: float
     blended: bool
+    bump: float
+    height: float
+    parallax: int
+    mapped: bool
+    raised: bool
 
     def __init__(
         self, emissive: Sequence[float] = (0., 0., 0.), cutoff: float = 0.,
-        blended: bool = False
+        blended: bool = False, bump: float = 1., height: float = .02,
+        parallax: int = 0, mapped: bool = False, raised: bool = False
     ) -> None: ...
 
     def packed_size(self) -> int: ...
@@ -329,7 +358,7 @@ class Material:
 
     The shader is one that comes with the library, or one's own: a PySpirv
     module with a ``vertex`` and a ``fragment``, compiled with
-    ``target = "graphics"`` (see ``kivy_vk_3d_shaders`` and the README).
+    ``target = "graphics"`` (see ``kivy_vk_3d.shaders`` and the README).
 
     Its ``vertex`` takes what it needs of a vertex, by these names, and
     the scene's ``Placement``, which says where the scene puts the mesh,
@@ -342,11 +371,17 @@ class Material:
     ``color``     ``float4``  the vertex's colour, 0 to 1
     ============  ==========  =======================================
 
-    ``place()`` of ``kivy_vk_3d_shaders`` makes of them the ``Surface``
-    that the fragment stage of most materials wants: where the surface
-    is, its normal, its texture coordinate, its colour, the light and the
-    camera. A ``vertex`` that does something else (moves the vertices,
-    hands on a class of its own) is as good.
+    The ``vertex`` of ``kivy_vk_3d.shaders`` makes of them the
+    ``Surface`` that the fragment stage of most materials wants: where the
+    surface is, its normal, its texture coordinate, its colour, the light
+    and the camera. A material takes that stage as it is, and writes only
+    its ``fragment``::
+
+        from pyspirv import *
+        from kivy_vk_3d.shaders import Surface, vertex, lit
+
+    A ``vertex`` of its own that does something else (moves the vertices
+    and then calls ``place()``, hands on a class of its own) is as good.
 
     A class of the shader's own, in either stage, is the material's
     :attr:`input`. With several, it is the first, and
@@ -359,6 +394,44 @@ class Material:
     texture that is not given is white, so either serves for a plain
     colour.
 
+    ``'textured'`` has bumps too: the surface stays the mesh's and is lit
+    as if it leaned. Two textures say how, either or both::
+
+        wall = Material(
+            'textured', input=Look(height=.03),
+            textures={'albedo': bricks, 'height': bricks_heights})
+
+    ``height`` is a picture of heights, white for high: anything that can
+    be drawn in greys, by hand, by Skia or by a shader. Its red is read.
+    ``normal`` is a normal map as glTF has them, which :func:`load` sets
+    from a file. How high and how much are the ``height`` and the ``bump``
+    of the :class:`Look`. A mesh needs no tangents for either. A picture
+    has 256 heights: a slope so gentle that it has fewer steps than
+    pixels shows them.
+
+    With ``Look(parallax=32)`` the heights have parallax as well: what
+    stands out hides what is behind it, and goes by faster when the camera
+    moves (parallax mapping). See :class:`Look`.
+
+    ``'relief'`` is ``'textured'`` with one thing more: what a height map
+    with parallax shows is also as deep as it is shown. A ball that lies
+    in a hollow of the heights is hidden by what rises in front of it, and
+    two such surfaces meet where their heights meet. In ``'textured'`` the
+    depth stays the mesh's, and whatever is on the surface stands on the
+    top of its heights. It is a material of its own because a shader that
+    says how deep its pixels are is run for pixels that end up hidden as
+    well::
+
+        pavement = Material(
+            'relief', input=Look(height=.07, parallax=32),
+            textures={'albedo': stones, 'height': stones_heights})
+
+    A material of one's own gets the same from ``bumped()``, ``mapped()``
+    and ``lit_along()`` of ``kivy_vk_3d.shaders``, also for a height it
+    works out itself, with no picture; parallax from ``sunk()`` for a
+    picture and ``sunk_in()`` for a height of its own; and the depth of
+    what they find from ``depth_under()``.
+
     Materials are shared: every node that has one is painted by it, and
     changing it changes them all. :meth:`copy` makes one that is not.
 
@@ -367,8 +440,8 @@ class Material:
             A name of :data:`SHIPPED_SHADERS`; a path to a compiled
             ``.spv``; SPIR-V as bytes; or a path to a PySpirv source
             ending in ``.py``, which is compiled on the spot where
-            ``pyspirv`` is installed (for trying things out: an app ships
-            the compiled file).
+            PySpirv's compiler is installed (``pyspirv[compiler]``; for
+            trying things out: an app ships the compiled file).
         `input`: ShaderInput or bytes, defaults to None
             What the shader's own class is given, as kivy-vk's
             ``VkShader.input``: the fields in their order, each at its
@@ -382,6 +455,7 @@ class Material:
         `double_sided`: bool, defaults to False
         `depth_test`: bool, defaults to True
         `depth_write`: bool or None, defaults to None
+        `point_size`: float, defaults to 1
         `animated`: bool, defaults to False
         `name`: str, defaults to ''
     """
@@ -395,7 +469,7 @@ class Material:
         color: Sequence[float] = (1., 1., 1., 1.),
         blend: Blend | None = None, double_sided: bool = False,
         depth_test: bool = True, depth_write: bool | None = None,
-        animated: bool = False, name: str = ''
+        point_size: float = 1., animated: bool = False, name: str = ''
     ) -> None: ...
 
     @property
@@ -472,6 +546,17 @@ class Material:
 
     @depth_write.setter
     def depth_write(self, value: bool | None) -> None: ...
+
+    @property
+    def point_size(self) -> float:
+        """How many pixels wide a point is drawn, for a mesh of points
+        (``mode='points'``): a square that wide, round each vertex. The
+        shader's vertex stage gets it as ``placement.eye.w``, and the
+        ``Surface`` of ``kivy_vk_3d.shaders`` hands it on as its
+        ``point_size``."""
+
+    @point_size.setter
+    def point_size(self, value: float) -> None: ...
 
     @property
     def animated(self) -> bool:

@@ -4,12 +4,14 @@ Pre-plans for `../plan.md`: what each piece is, what was checked before
 writing it, and the order to do it in.
 
 **Status, 2026-12-28.** All five are built, with examples to run
-(`examples/`, five of them, and three models to look at) and 68 tests that draw and read pixels back
+(`examples/`, seven of them, and three models to look at) and 78 tests that draw and read pixels back
 (`uv run pytest`). Each plan ends with a "Status" that says what was done
 and what turned out differently from what it planned; the text above it
 was brought up to date where it had become wrong. 03 was done over the
 same day, when PySpirv 0.0.2 came out: both stages of every shader are
-PySpirv now.
+PySpirv now. Bumps came on 2026-12-29, and parallax mapping for them the
+same day. PySpirv 0.0.3 came out that day too, and everything asked of it
+is in use: 03 says how.
 
 What these plans rest on was tried first, in throwaway scripts against the
 kivy-vk in `../kivy-vk`; each plan says what under "Checked already".
@@ -79,11 +81,12 @@ its `VkRenderContext` there.
    picture that Kivy's instructions draw is therefore made in an `Fbo`,
    which has a size of its own, and its texture given to the material.
    Skia canvases and shader pictures are not cut. See 04.
-7. **Found while building: PySpirv compiles the `__init__.py` of every
-   package above a module it imports.** A PySpirv module cannot live
-   inside `kivy_vk_3d`, whose `__init__.py` is ordinary Python. The
-   modules a material imports are a package of their own,
-   `kivy_vk_3d_shaders`. See 03.
+7. **Found while building: PySpirv compiled the `__init__.py` of every
+   package above a module it imports**, so a PySpirv module could not
+   live inside `kivy_vk_3d`, whose `__init__.py` is ordinary Python, and
+   the modules a material imports were a package of their own. PySpirv
+   0.0.3 reads a package only when something is taken from it, and the
+   modules are `kivy_vk_3d.shaders` now. See 03.
 
 ## What plan.md asked
 
@@ -104,36 +107,40 @@ its `VkRenderContext` there.
 
 ## Scope
 
-Now: static meshes, a colour texture and an emissive texture per material
-in the shaders that come with the library (any number in one's own), one
-directional light and ambient, an orbit camera, macOS.
+Now: static meshes; a colour texture, an emissive texture, a normal map
+and a picture of heights per material in the shader that comes with the
+library (any number in one's own); one directional light and ambient; an
+orbit camera; macOS.
 
 Later, each its own plan when it is wanted:
 
 - Skins, animations, morph targets, the cameras and lights a glTF holds.
 - Compressed assets (Draco, meshopt, KTX2).
-- Shadows, PBR, normal maps, anti-aliasing.
+- Shadows, PBR, anti-aliasing.
 - Picking (which object is under the pointer).
 - Buffers kept on the GPU, and one program shared by materials (kivy-vk).
-- The size of a point, which a PySpirv vertex stage cannot write yet (03).
 - 3D physics. KivEnt has none; this is a renderer.
 - iOS and Android wheels: the code has nothing of a platform in it, so this
   is build configuration only (05).
 
 ## What is asked of the libraries under this one
 
-All of it is in two issues, each made once from going through everything
-this library does and plans. Nothing in them blocks what is here.
+Each list was made from going through everything this library does and
+plans. Nothing in them blocks what is here.
 
-- [PySpirv #8](https://github.com/NucleantUI/PySpirv/issues/8): the size
-  of a point, a shader module inside an ordinary Python package, a public
-  way to compile from Python, a stage imported from a module, cube maps.
+- PySpirv [#8](https://github.com/NucleantUI/PySpirv/issues/8) and
+  [#9](https://github.com/NucleantUI/PySpirv/issues/9) are done: 0.0.3
+  has all of it, and all of it is in use (03).
+- [PySpirv #15](https://github.com/NucleantUI/PySpirv/issues/15), from
+  putting 0.0.3 to use: an error message that names the wrong file, and a
+  function handed to a function that cannot read a material's input.
 - [kivy-vk #1](https://github.com/NucleantUI/kivy-vk/issues/1): a
   mipmapped texture of an odd size is black in a shader (a bug), copied
   textures lose their mipmaps, vertices uploaded at every draw, a program
   for each shader, the name of the structure inside a block, Kivy's
-  instructions cut inside a nested canvas, the Kivy wheel, and for later
-  more samples, a depth to sample and cube images.
+  instructions cut inside a nested canvas, the Kivy wheel, how a copy and
+  a canvas are sampled, `largePoints` for points wider than a pixel, and
+  for later more samples, a depth to sample and cube images.
 
 ## Dependencies
 

@@ -107,7 +107,8 @@ def _whole(texture: Texture) -> bool:
 def _material(source: gltf.Material, textures: list[Texture | None]
               ) -> Material:
     look = Look(emissive=tuple(
-        part * source.emissive_strength for part in source.emissive_factor))
+        part * source.emissive_strength for part in source.emissive_factor),
+        bump=source.normal_scale)
     blend = None
     if source.alpha_mode == 'blend':
         blend = 'alpha'
@@ -119,8 +120,12 @@ def _material(source: gltf.Material, textures: list[Texture | None]
         'unlit' if source.unlit else 'textured', input=look,
         color=source.base_color_factor, blend=blend,
         double_sided=source.double_sided, name=source.name)
-    for sampler, index in (('albedo', source.base_color_texture),
-                           ('emissive', source.emissive_texture)):
+    maps = [('albedo', source.base_color_texture),
+            ('emissive', source.emissive_texture)]
+    if not source.unlit:
+        # What is not lit has no bumps to show.
+        maps.append(('normal', source.normal_texture))
+    for sampler, index in maps:
         if index is not None and textures[index] is not None:
             material.set_texture(sampler, textures[index])
     return material
@@ -168,11 +173,13 @@ def load(source: str | PathLike[str] | bytes | bytearray | memoryview,
 
     # A texture of the file is an image and how it is sampled: two that
     # share both share the texture. Only what a material paints with is
-    # decoded: the maps of a file that nothing here reads (normals,
-    # roughness, occlusion) stay bytes.
+    # decoded: the maps of a file that nothing here reads (roughness,
+    # occlusion) stay bytes.
     painted = {
         index for material in asset.materials
-        for index in (material.base_color_texture, material.emissive_texture)
+        for index in (
+            material.base_color_texture, material.emissive_texture,
+            None if material.unlit else material.normal_texture)
         if index is not None}
     decoded: dict[tuple[int, int | None], Texture | None] = {}
     textures: list[Texture | None] = []

@@ -133,7 +133,8 @@ Different from the plan, or added:
   something is all in the picture, also in one that is taller than wide.
 - `OrbitControl` starts each touch from where the camera is, so a camera
   that was moved by other means in between is not put back.
-- `load()` decodes only the images a material paints with (colour and
-  emissive). The other maps of a file stay bytes.
+- `load()` decodes only the images a material paints with (colour,
+  emissive, and since 2026-12-29 the normal map). The other maps of a file
+  stay bytes.
 - A world matrix is worked out again only for nodes that moved, by a
   counter on each node and not by walking the tree at every frame.

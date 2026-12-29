@@ -140,7 +140,7 @@ def class_inputs(spirv: bytes) -> dict[int, str]:
     A class input is a buffer that holds one structure, or a list of one:
     the class of the source, named as PySpirv names it. A class the shader
     defines itself has its bare name (`Look`); one it imports has the
-    module that defines it in front (`kivy_vk_3d_shaders.surface.Placement`),
+    module that defines it in front (`kivy_vk_3d.shaders.surface.Placement`),
     however it was imported.
     """
     module = _read(spirv)

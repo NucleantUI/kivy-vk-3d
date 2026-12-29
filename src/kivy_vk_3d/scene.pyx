@@ -51,9 +51,9 @@ cdef dict _ATTRIBUTES = {
     'texcoord': (_VERTEX_TEXCOORD, 103),
     'color': (_VERTEX_COLOR, 37),
 }
-# The class of kivy_vk_3d_shaders the scene writes at every draw, as PySpirv
+# The class of kivy_vk_3d.shaders the scene writes at every draw, as PySpirv
 # names it in a module: with the module that defines it in front.
-cdef str _PLACEMENT = 'kivy_vk_3d_shaders.surface.Placement'
+cdef str _PLACEMENT = 'kivy_vk_3d.shaders.surface.Placement'
 
 # Vulkan's own numbers (VkPrimitiveTopology, VkBlendFactor then VkBlendOp
 # for colour and for alpha, VkCullModeFlags, VkFrontFace, VkCompareOp).
@@ -73,7 +73,7 @@ cdef int _COMPARE_LESS_OR_EQUAL = 3
 # reasoning: tests/test_scene.py has the triangle that says so.
 cdef int _FRONT_FACE = 0
 
-SHIPPED_SHADERS = ('textured', 'unlit')
+SHIPPED_SHADERS = ('textured', 'relief', 'unlit')
 
 cdef object _SHADERS = Path(__file__).resolve().parent / 'shaders'
 cdef dict _stages = {}
@@ -822,26 +822,42 @@ cdef class Geometry:
 # MARK: - Material
 
 class Look:
-    def __init__(self, emissive=(0., 0., 0.), cutoff=0., blended=False):
+    def __init__(
+            self, emissive=(0., 0., 0.), cutoff=0., blended=False, bump=1.,
+            height=.02, parallax=0, mapped=False, raised=False):
         self.emissive = emissive
         self.cutoff = cutoff
         self.blended = blended
+        self.bump = bump
+        self.height = height
+        self.parallax = parallax
+        self.mapped = mapped
+        self.raised = raised
 
     def packed_size(self):
-        return 32
+        return 48
 
     def pack(self, buffer):
         emissive = self.emissive
+        raised = self.raised
         buffer.pack_floats((
             emissive[0], emissive[1], emissive[2], 0.,
-            1. if self.blended else 0., self.cutoff, 0., 0.))
+            1. if self.blended else 0., self.cutoff, 0., 0.,
+            self.bump if self.mapped else 0.,
+            self.height if raised else 0.,
+            max(float(self.parallax), 0.) if raised else 0., 0.))
 
     def copy(self):
-        return Look(tuple(self.emissive), self.cutoff, self.blended)
+        return Look(
+            tuple(self.emissive), self.cutoff, self.blended, self.bump,
+            self.height, self.parallax, self.mapped, self.raised)
 
     def __repr__(self):
-        return 'Look(emissive={!r}, cutoff={!r}, blended={!r})'.format(
-            tuple(self.emissive), self.cutoff, self.blended)
+        return (
+            'Look(emissive={!r}, cutoff={!r}, blended={!r}, bump={!r}, '
+            'height={!r}, parallax={!r})'.format(
+                tuple(self.emissive), self.cutoff, self.blended, self.bump,
+                self.height, self.parallax))
 
 
 cdef bytes _stage(str name):
@@ -899,7 +915,8 @@ cdef class Material:
     def __init__(
             self, shader='textured', *, input=None, textures=None,
             color=(1., 1., 1., 1.), blend=None, double_sided=False,
-            depth_test=True, depth_write=None, animated=False, name=''):
+            depth_test=True, depth_write=None, point_size=1.,
+            animated=False, name=''):
         cdef dict resource
         cdef dict blocks = {}
         cdef int placement = -1
@@ -937,11 +954,9 @@ cdef class Material:
             raise ValueError(
                 'Material: its `vertex` takes no `position`, so it places '
                 'nothing. It takes what it needs of a vertex and the '
-                'scene\'s Placement, as place() of kivy_vk_3d_shaders '
-                'does: def vertex(position: float3, normal: float3, '
-                'texcoord: float2, color: float4, placement: Placement) '
-                '-> Surface: return place(position, normal, texcoord, '
-                'color, placement)')
+                'scene\'s Placement, as the `vertex` of kivy_vk_3d.shaders '
+                'does, which a material can take as it is: from '
+                'kivy_vk_3d.shaders import Surface, vertex')
 
         if input is None and isinstance(shader, str) and \
                 shader in SHIPPED_SHADERS:
@@ -966,7 +981,7 @@ cdef class Material:
                 'Material: its shader does not take the scene\'s '
                 'Placement (it takes {}). Its `vertex` has a parameter '
                 '`placement: Placement`, the class of '
-                'kivy_vk_3d_shaders.'.format(
+                'kivy_vk_3d.shaders.'.format(
                     ', '.join(classes[binding] for binding in sorted(classes))
                     or 'no class'))
         if blocks[placement]['size'] != sizeof(Placement):
@@ -991,11 +1006,13 @@ cdef class Material:
 
         self._depth_test = True
         self._depth_write = None
+        self._point_size = 1.
         self.color = color
         self.blend = blend
         self.double_sided = double_sided
         self.depth_test = depth_test
         self.depth_write = depth_write
+        self.point_size = point_size
 
     cdef void _changed(self):
         # The scenes that drew with it are among the users of its shader.
@@ -1003,10 +1020,15 @@ cdef class Material:
 
     cdef int _look_follows(self) except -1:
         # The shaders that come with the library write alpha 1 unless they
-        # are told the material is blended.
+        # are told the material is blended, and read a map of bumps only
+        # when they are told there is one.
         look = self._shader.input
-        if isinstance(look, Look) and look.blended != (self._blend != 0):
-            look.blended = self._blend != 0
+        if not isinstance(look, Look):
+            return 0
+        textures = self.textures
+        told = (self._blend != 0, 'normal' in textures, 'height' in textures)
+        if (look.blended, look.mapped, look.raised) != told:
+            look.blended, look.mapped, look.raised = told
             self._shader.update()
         return 0
 
@@ -1037,6 +1059,7 @@ cdef class Material:
     def set_texture(self, name, texture):
         self._shader.set_texture(
             name, texture if texture is not None else self._white)
+        self._look_follows()
 
     def update(self):
         self._shader.update()
@@ -1120,6 +1143,20 @@ cdef class Material:
         self._depth_write = None if value is None else bool(value)
         self._changed()
 
+    @property
+    def point_size(self):
+        return self._point_size
+
+    @point_size.setter
+    def point_size(self, value):
+        value = float(value)
+        if not value > 0.:
+            raise ValueError(
+                'Material: point_size is a number of pixels over 0, not '
+                '{!r}'.format(value))
+        self._point_size = value
+        self._changed()
+
     def copy(self, **changes):
         cdef Material made
         look = self._shader.input
@@ -1127,8 +1164,8 @@ cdef class Material:
             input=look.copy() if isinstance(look, Look) else look,
             textures=self.textures, color=self.color, blend=self._blend_name,
             double_sided=self.double_sided, depth_test=self.depth_test,
-            depth_write=self._depth_write, animated=self.animated,
-            name=self.name)
+            depth_write=self._depth_write, point_size=self._point_size,
+            animated=self.animated, name=self.name)
         given.update(changes)
         made = Material(self._module, **given)
         made._source = self._source
@@ -1664,6 +1701,7 @@ cdef class Scene3D(VkCanvas):
         memcpy(placement.color, material._color, sizeof(placement.color))
         memcpy(placement.light, frame.light, sizeof(placement.light))
         memcpy(placement.eye, frame.eye, sizeof(placement.eye))
+        placement.eye[3] = material._point_size
         if material is not self._filled:
             # The bindings stay as they are from one draw with a material
             # to the next: only the bytes of the placement differ, and
