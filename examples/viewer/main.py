@@ -7,7 +7,8 @@ Drag to go round, scroll or pinch to go nearer, right-drag to move.
 What is shown:
 
 - shapes the library makes, and one made from numbers;
-- a glTF model, when a path to one is given;
+- a glTF model in the middle: the damaged helmet that comes with the
+  examples, or the file given (examples/models has a duck and a fox too);
 - a crate whose sides skia-python paints, again every second (with
   kivy-vk-skia installed: ``uv sync --group skia``; without it, Kivy's own
   instructions paint it once);
@@ -48,6 +49,9 @@ from kivy_vk_3d.compile import (  # noqa: E402
     ShaderCompileError, compile_picture)
 
 HERE: Path = Path(__file__).resolve().parent
+
+#: What stands in the middle when no file is given.
+SAMPLE: Path = HERE.parent / 'models' / 'DamagedHelmet.glb'
 
 
 def gem() -> Geometry:
@@ -203,7 +207,10 @@ class Viewer(App):
             Geometry.plane(2.4, 1.35), position=(0., 1.3, -2.2),
             material=screen, name='screen')
 
-        self.middle = self.place_middle()
+        self.gem = scene.place(
+            gem(), position=(-.2, .42, 1.9), scale=.55,
+            material=Material('textured'), name='gem')
+        self.place_model()
 
         scene.camera.position = (3.4, 2.6, 5.2)
         scene.camera.look_at((0., .7, 0.))
@@ -235,12 +242,10 @@ class Viewer(App):
             Clock.schedule_interval(self.shoot, .25)
         return root
 
-    def place_middle(self) -> Node:
+    def place_model(self) -> Node | None:
         scene = self.view.scene
         if self.model is None:
-            return scene.place(
-                gem(), position=(0., .75, 0.), material=Material('textured'),
-                name='gem')
+            return None
         # On the floor, in the middle, 1.6 high or wide at most.
         model = load(self.model)
         bounds = model.bounds
@@ -263,8 +268,7 @@ class Viewer(App):
         if self.spin.state != 'down':
             return
         self.angle = (self.angle + dt * 40.) % 360.
-        if self.model is None:
-            self.middle.rotation = (0., self.angle, 0.)
+        self.gem.rotation = (0., self.angle, 0.)
         self.crate.rotation = (0., 25. + self.angle * .5, 0.)
 
     def say(self, dt: float) -> None:
@@ -288,7 +292,10 @@ def main() -> None:
         '--screenshot', metavar='PNG',
         help='save a picture of the window after a moment, and quit')
     arguments = parser.parse_args()
-    Viewer(arguments.model, arguments.screenshot).run()
+    model = arguments.model
+    if model is None and SAMPLE.is_file():
+        model = str(SAMPLE)
+    Viewer(model, arguments.screenshot).run()
 
 
 if __name__ == '__main__':

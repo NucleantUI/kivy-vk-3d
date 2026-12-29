@@ -26,3 +26,6 @@ uv.lock
 
 # pytest
 .pytest_cache/
+
+# What examples/fetch_models.py brings.
+examples/models/more/

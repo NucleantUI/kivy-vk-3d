@@ -55,6 +55,20 @@ Viewer().run()
 Drag turns the camera round what it looks at, the wheel or a pinch goes
 nearer, the right button or two fingers move it.
 
+That is `examples/duck/main.py`, with a duck that comes with the
+repository, as a fox and the damaged helmet do:
+
+```sh
+uv run python examples/duck/main.py       # the code above
+uv run python examples/gallery/main.py    # the models in examples/models, one at a time
+uv run python examples/viewer/main.py     # a room with everything in it
+uv run python examples/material/main.py   # a material of one's own, in PySpirv
+uv run python examples/many/main.py       # one model placed many times
+```
+
+[examples/README.md](examples/README.md) says what each shows, and how to
+fetch more models to look at.
+
 Without a widget, `Scene3D(rect=(x, y, width, height))` goes into any canvas
 of Kivy's: `widget.canvas.add(scene)`.
 
@@ -212,8 +226,8 @@ The first `uv sync` builds kivy-vk from its sources and takes a few
 minutes.
 
 ```sh
-uv run python examples/viewer/main.py                 # shapes, pictures, a floor
-uv run python examples/viewer/main.py some/model.glb  # and a model
+uv run python examples/viewer/main.py                 # a room, with the helmet in it
+uv run python examples/viewer/main.py some/model.glb  # with another model
 uv sync --group skia                                  # kivy-vk-skia, for the crate Skia paints
 ```
 

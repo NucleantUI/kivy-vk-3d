@@ -26,7 +26,9 @@ and `uv run pytest` draws real pictures and reads them back.
             shaders/  *.spv                                       plan 03
         src/kivy_vk_3d_shaders/                                   plan 03
             __init__.py  surface.py  textured.py  unlit.py
-        examples/viewer/
+        examples/                     duck, gallery, viewer, material, many
+            models/                   a helmet, a duck and a fox, with their licences
+            fetch_models.py           more sample models -> models/more/
         tests/
 
 Two extensions:

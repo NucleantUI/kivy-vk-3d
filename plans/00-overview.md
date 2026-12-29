@@ -3,8 +3,8 @@
 Pre-plans for `../plan.md`: what each piece is, what was checked before
 writing it, and the order to do it in.
 
-**Status, 2026-12-28.** All five are built, with an example
-(`examples/viewer`) and 68 tests that draw and read pixels back
+**Status, 2026-12-28.** All five are built, with examples to run
+(`examples/`, five of them, and three models to look at) and 68 tests that draw and read pixels back
 (`uv run pytest`). Each plan ends with a "Status" that says what was done
 and what turned out differently from what it planned; the text above it
 was brought up to date where it had become wrong. 03 was done over the
